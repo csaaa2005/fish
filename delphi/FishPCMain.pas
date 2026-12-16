@@ -64,6 +64,8 @@ type
     FEdWifiPass: TEdit;
     FbtnWifi: TButton;
     FbtnWifiScan: TButton;
+    { 扫描列表中每个 SSID 的原始字节（发配置时原样回传给设备） }
+    FWifiRaw: array of RawByteString;
 
     procedure BuildUI;
     procedure InitTray;
@@ -100,7 +102,7 @@ type
     procedure BtnUpdateClick(Sender: TObject);
     procedure BtnWifiClick(Sender: TObject);
     procedure BtnWifiScanClick(Sender: TObject);
-    function SendCfgAndRead(const Payload: string; WaitResponse: Boolean;
+    function SendCfgAndRead(const Payload: RawByteString; WaitResponse: Boolean;
       out Resp: RawByteString): Boolean;
     procedure MenuShowClick(Sender: TObject);
     procedure MenuToggleClick(Sender: TObject);
@@ -1341,7 +1343,19 @@ begin
   end;
 end;
 
-function TFormMain.SendCfgAndRead(const Payload: string; WaitResponse: Boolean;
+function BuildCfgPayload(const SSID: RawByteString; const Pass: string): RawByteString;
+var
+  p: RawByteString;
+begin
+  p := 'SSID=';
+  p := p + SSID;
+  p := p + AnsiChar(10);
+  p := p + 'PASS=';
+  p := p + AnsiString(Pass);
+  Result := p;
+end;
+
+function TFormMain.SendCfgAndRead(const Payload: RawByteString; WaitResponse: Boolean;
   out Resp: RawByteString): Boolean;
 var
   b: RawByteString;
@@ -1363,7 +1377,7 @@ var
 begin
   Result := False;
   Resp := '';
-  b := AnsiString(Payload);
+  b := Payload;
 
   FillChar(h, SizeOf(h), 0);
   h[0] := Ord('F');
@@ -1463,7 +1477,7 @@ procedure TFormMain.BtnWifiClick(Sender: TObject);
 var
   resp: RawByteString;
   ok: Boolean;
-  payload: string;
+  payload: RawByteString;
 begin
   if FStream <> nil then
   begin
@@ -1476,13 +1490,15 @@ begin
     Exit;
   end;
 
-  // 从下拉框选的（ItemIndex >= 0）→ 发 AP 下标，避免 SSID 编码来回转换；
-  // 手动输入的 → 发 SSID 文本
-  if FcbWifiSsid.ItemIndex >= 0 then
-    payload := 'AP=' + IntToStr(FcbWifiSsid.ItemIndex) + #10
+  // 从下拉框选的：把设备回传的 SSID 原始字节原样发回去（不走编码转换）；
+  // 手动输入的：发文本
+  if (FcbWifiSsid.ItemIndex >= 0) and
+     (FcbWifiSsid.ItemIndex < Length(FWifiRaw)) then
+    payload := BuildCfgPayload(FWifiRaw[FcbWifiSsid.ItemIndex],
+      Trim(FEdWifiPass.Text))
   else
-    payload := 'SSID=' + Trim(FcbWifiSsid.Text) + #10;
-  payload := payload + 'PASS=' + Trim(FEdWifiPass.Text);
+    payload := BuildCfgPayload(AnsiString(Trim(FcbWifiSsid.Text)),
+      Trim(FEdWifiPass.Text));
 
   ok := SendCfgAndRead(payload, False, resp);
   if ok then
@@ -1496,11 +1512,10 @@ procedure TFormMain.BtnWifiScanClick(Sender: TObject);
 var
   resp: RawByteString;
   ok: Boolean;
-  text: string;
-  lines: TStringList;
-  i, p: Integer;
-  ln: string;
   errText: string;
+  rawLine, rawSsid: RawByteString;
+  dec: string;
+  startPos, i, j, n, pipePos: Integer;
 begin
   errText := '';
   if FStream <> nil then
@@ -1522,30 +1537,48 @@ begin
     Exit;
   end;
 
-  text := DecodeSsidText(resp);
-
   FcbWifiSsid.Items.Clear;
-  lines := TStringList.Create;
-  try
-    lines.Text := text;
-    for i := 0 to lines.Count - 1 do
+  SetLength(FWifiRaw, 0);
+
+  n := Length(resp);
+  startPos := 1;
+  for i := 1 to n + 1 do
+  begin
+    if (i > n) or (resp[i] = #10) then
     begin
-      ln := Trim(lines[i]);
-      if (ln = '') or (ln = 'FISHAP') or (ln = '#END') then
+      rawLine := Copy(resp, startPos, i - startPos);
+      startPos := i + 1;
+
+      if (Length(rawLine) > 0) and (rawLine[Length(rawLine)] = #13) then
+        rawLine := Copy(rawLine, 1, Length(rawLine) - 1);
+
+      dec := Trim(DecodeSsidText(rawLine));
+      if (dec = '') or (dec = 'FISHAP') or (dec = '#END') then
         Continue;
-      if Copy(ln, 1, 4) = 'ERR=' then
+      if Copy(dec, 1, 4) = 'ERR=' then
       begin
-        errText := ln;
+        errText := dec;
         Continue;
       end;
-      p := LastDelimiter('|', ln);
-      if p > 0 then
-        FcbWifiSsid.Items.Add(Copy(ln, 1, p - 1))
+
+      // 最后一个 '|' 前面是 SSID
+      pipePos := 0;
+      for j := Length(rawLine) downto 1 do
+        if rawLine[j] = '|' then
+        begin
+          pipePos := j;
+          Break;
+        end;
+
+      if pipePos > 0 then
+        rawSsid := Copy(rawLine, 1, pipePos - 1)
       else
-        FcbWifiSsid.Items.Add(ln);
+        rawSsid := rawLine;
+
+      FcbWifiSsid.Items.Add(Trim(DecodeSsidText(rawSsid)));
+      SetLength(FWifiRaw, Length(FWifiRaw) + 1);
+      FWifiRaw[High(FWifiRaw)] := rawSsid;
     end;
-  finally
-    lines.Free;
   end;
 
   if FcbWifiSsid.Items.Count = 0 then
