@@ -733,7 +733,8 @@ begin
           cls := buf;
           GetWindowText(FPickTarget, buf, SizeOf(buf) div SizeOf(buf[0]));
           title := buf;
-          if GetClientRect(FPickTarget, cr) and (cr.Right > 0) and (cr.Bottom > 0) then
+          if Winapi.Windows.GetClientRect(FPickTarget, cr) and
+            (cr.Right > 0) and (cr.Bottom > 0) then
           begin
             MapWindowPoints(FPickTarget, 0, cr, 2);
             GCaptureRect := cr;   // 保存客户区（"按上次保存"用）
