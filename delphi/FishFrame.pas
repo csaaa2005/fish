@@ -41,7 +41,9 @@ implementation
 
 constructor TCaptureFrame.Create(AOwner: TComponent);
 begin
-  inherited Create(AOwner);
+  { 这个窗体完全由代码创建，没有 .dfm 资源，必须用 CreateNew 而不是 Create，
+    否则 TForm.Create 会去加载资源，抛 EResNotFound 'TCaptureFrame' }
+  inherited CreateNew(AOwner, 0);
 
   BorderStyle := bsNone;
   FormStyle := fsStayOnTop;
