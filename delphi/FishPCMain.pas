@@ -5,6 +5,7 @@ interface
 uses
   Winapi.Windows, Winapi.Messages, Winapi.WinInet, Winapi.MultiMon,
   System.SysUtils, System.Types, System.Classes, System.StrUtils, System.Win.Registry,
+  System.IniFiles,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
   FishStream, FishFrame, FishCapture;
@@ -77,6 +78,8 @@ type
     procedure SaveLastState(AMode: Integer; const R: TRect;
       const AClass, ATitle: string);
     procedure LoadCapturePos;
+    procedure SaveSettings;
+    procedure LoadSettings;
     procedure StopStream;
 
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
@@ -219,6 +222,7 @@ begin
   OnMouseWheel := FormMouseWheel;
 
   BuildUI;
+  LoadSettings;
   InitTray;
 
   { 抓取框：区域模式下显示，鼠标按住红框拖动定位 }
@@ -812,9 +816,16 @@ begin
     FFrame.Visible := False;
 end;
 
+function IniPath: string;
+begin
+  // 存在程序旁边，和注册表双写；注册表写不进去时也能记住
+  Result := ExtractFilePath(ParamStr(0)) + 'FishPC.ini';
+end;
+
 procedure TFormMain.SaveCapturePos;
 var
   reg: TRegistry;
+  ini: TIniFile;
 begin
   reg := TRegistry.Create(KEY_WRITE);
   try
@@ -828,12 +839,24 @@ begin
   finally
     reg.Free;
   end;
+
+  try
+    ini := TIniFile.Create(IniPath);
+    try
+      ini.WriteString('Capture', 'X', IntToStr(GCaptureX));
+      ini.WriteString('Capture', 'Y', IntToStr(GCaptureY));
+    finally
+      ini.Free;
+    end;
+  except
+  end;
 end;
 
 procedure TFormMain.SaveLastState(AMode: Integer; const R: TRect;
   const AClass, ATitle: string);
 var
   reg: TRegistry;
+  ini: TIniFile;
 begin
   FLastMode := AMode;
   FLastRect := R;
@@ -858,55 +881,166 @@ begin
   finally
     reg.Free;
   end;
+
+  try
+    ini := TIniFile.Create(IniPath);
+    try
+      ini.WriteInteger('Capture', 'LastMode', AMode);
+      ini.WriteInteger('Capture', 'LastLeft', R.Left);
+      ini.WriteInteger('Capture', 'LastTop', R.Top);
+      ini.WriteInteger('Capture', 'LastRight', R.Right);
+      ini.WriteInteger('Capture', 'LastBottom', R.Bottom);
+      ini.WriteString('Capture', 'LastClass', AClass);
+      ini.WriteString('Capture', 'LastTitle', ATitle);
+    finally
+      ini.Free;
+    end;
+  except
+  end;
 end;
 
 procedure TFormMain.LoadCapturePos;
 var
   reg: TRegistry;
+  ini: TIniFile;
   x, y: Integer;
-begin
-  try
-    reg := TRegistry.Create(KEY_READ);
-    try
-      reg.RootKey := HKEY_CURRENT_USER;
-      if reg.OpenKeyReadOnly('Software\Fish\FishPC') then
-      begin
-        if reg.ValueExists('CaptureX') and reg.ValueExists('CaptureY') then
-        begin
-          x := reg.ReadInteger('CaptureX');
-          y := reg.ReadInteger('CaptureY');
-          GCaptureX := x;
-          GCaptureY := y;
-          GCaptureRect := Rect(x, y, x + CAPTURE_SIZE, y + CAPTURE_SIZE);
-          GHasCapturePos := True;
-          if FFrame <> nil then
-          begin
-            FFrame.SetFixedSize;
-            FFrame.Left := x - CAPTURE_BORDER;
-            FFrame.Top := y - CAPTURE_BORDER;
-          end;
-        end;
+  s: string;
 
-        if reg.ValueExists('LastMode') then
+  procedure ApplyPos(AX, AY: Integer);
+  begin
+    GCaptureX := AX;
+    GCaptureY := AY;
+    GCaptureRect := Rect(AX, AY, AX + CAPTURE_SIZE, AY + CAPTURE_SIZE);
+    GHasCapturePos := True;
+    if FFrame <> nil then
+    begin
+      FFrame.SetFixedSize;
+      FFrame.Left := AX - CAPTURE_BORDER;
+      FFrame.Top := AY - CAPTURE_BORDER;
+    end;
+  end;
+
+begin
+  { 先读程序旁边的 FishPC.ini }
+  if FileExists(IniPath) then
+  begin
+    try
+      ini := TIniFile.Create(IniPath);
+      try
+        s := ini.ReadString('Capture', 'X', '');
+        if s <> '' then
+          ApplyPos(StrToIntDef(s, 0),
+            StrToIntDef(ini.ReadString('Capture', 'Y', '0'), 0));
+
+        s := ini.ReadString('Capture', 'LastMode', '');
+        if s <> '' then
         begin
-          FLastMode := reg.ReadInteger('LastMode');
-          FLastRect.Left := reg.ReadInteger('LastLeft');
-          FLastRect.Top := reg.ReadInteger('LastTop');
-          FLastRect.Right := reg.ReadInteger('LastRight');
-          FLastRect.Bottom := reg.ReadInteger('LastBottom');
-          FLastClass := reg.ReadString('LastClass');
-          FLastTitle := reg.ReadString('LastTitle');
+          FLastMode := StrToIntDef(s, 0);
+          FLastRect.Left := ini.ReadInteger('Capture', 'LastLeft', 0);
+          FLastRect.Top := ini.ReadInteger('Capture', 'LastTop', 0);
+          FLastRect.Right := ini.ReadInteger('Capture', 'LastRight', 0);
+          FLastRect.Bottom := ini.ReadInteger('Capture', 'LastBottom', 0);
+          FLastClass := ini.ReadString('Capture', 'LastClass', '');
+          FLastTitle := ini.ReadString('Capture', 'LastTitle', '');
           FHasLast := (FLastRect.Right > FLastRect.Left) and
             (FLastRect.Bottom > FLastRect.Top);
         end;
-
-        reg.CloseKey;
+      finally
+        ini.Free;
       end;
+    except
+    end;
+  end;
+
+  { 还没读到 → 从注册表读（旧位置） }
+  if (not GHasCapturePos) and (not FHasLast) then
+  begin
+    try
+      reg := TRegistry.Create(KEY_READ);
+      try
+        reg.RootKey := HKEY_CURRENT_USER;
+        if reg.OpenKeyReadOnly('Software\Fish\FishPC') then
+        begin
+          if reg.ValueExists('CaptureX') and reg.ValueExists('CaptureY') then
+          begin
+            x := reg.ReadInteger('CaptureX');
+            y := reg.ReadInteger('CaptureY');
+            ApplyPos(x, y);
+          end;
+
+          if reg.ValueExists('LastMode') then
+          begin
+            FLastMode := reg.ReadInteger('LastMode');
+            FLastRect.Left := reg.ReadInteger('LastLeft');
+            FLastRect.Top := reg.ReadInteger('LastTop');
+            FLastRect.Right := reg.ReadInteger('LastRight');
+            FLastRect.Bottom := reg.ReadInteger('LastBottom');
+            FLastClass := reg.ReadString('LastClass');
+            FLastTitle := reg.ReadString('LastTitle');
+            FHasLast := (FLastRect.Right > FLastRect.Left) and
+              (FLastRect.Bottom > FLastRect.Top);
+          end;
+
+          reg.CloseKey;
+        end;
+      finally
+        reg.Free;
+      end;
+    except
+    end;
+  end;
+end;
+
+procedure TFormMain.SaveSettings;
+var
+  ini: TIniFile;
+begin
+  try
+    ini := TIniFile.Create(IniPath);
+    try
+      ini.WriteInteger('UI', 'Mode', FcbMode.ItemIndex);
+      ini.WriteInteger('UI', 'Res', FcbRes.ItemIndex);
+      ini.WriteInteger('UI', 'Quality', StrToIntDef(Trim(FedQuality.Text), 70));
+      ini.WriteInteger('UI', 'Stretch', Ord(FchkStretch.Checked));
     finally
-      reg.Free;
+      ini.Free;
     end;
   except
-    // 读取失败就用默认位置
+  end;
+end;
+
+procedure TFormMain.LoadSettings;
+var
+  ini: TIniFile;
+  v: Integer;
+begin
+  if not FileExists(IniPath) then
+    Exit;
+  try
+    ini := TIniFile.Create(IniPath);
+    try
+      v := ini.ReadInteger('UI', 'Mode', -1);
+      if (v >= 0) and (v <= FcbMode.Items.Count - 1) then
+        FcbMode.ItemIndex := v;
+
+      v := ini.ReadInteger('UI', 'Res', -1);
+      if (v >= 0) and (v <= FcbRes.Items.Count - 1) then
+        FcbRes.ItemIndex := v;
+
+      v := ini.ReadInteger('UI', 'Quality', -1);
+      if (v >= 10) and (v <= 100) then
+        FedQuality.Text := IntToStr(v);
+
+      v := ini.ReadInteger('UI', 'Stretch', -1);
+      if v >= 0 then
+      begin
+        FchkStretch.Checked := v <> 0;
+        GStretchImage := FchkStretch.Checked;
+      end;
+    finally
+      ini.Free;
+    end;
+  except
   end;
 end;
 
@@ -973,6 +1107,7 @@ end;
 
 procedure TFormMain.FormDestroy(Sender: TObject);
 begin
+  SaveSettings;
   if FStream <> nil then
   begin
     FStream.Terminate;
