@@ -1,0 +1,554 @@
+﻿unit FishPCMain;
+
+interface
+
+uses
+  Winapi.Windows, Winapi.Messages, Winapi.WinInet,
+  System.SysUtils, System.Classes, System.StrUtils, System.Win.Registry,
+  Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
+  Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
+  FishStream;
+
+const
+  APP_TITLE = 'Fish 副屏';
+  APP_VERSION = '0.1.0';
+  // 版本检查地址：返回 JSON，例如
+  //   {"version": "0.2.0", "url": "https://.../download", "notes": "更新说明"}
+  // 留空则点击“检测版本升级”只提示当前版本
+  UPDATE_URL = '';
+
+type
+  TFormMain = class(TForm)
+  private
+    FStream: TStreamThread;
+    FTray: TTrayIcon;
+    FPM: TPopupMenu;
+    FTimer: TTimer;
+    FExiting: Boolean;
+
+    FcbPort: TComboBox;
+    FbtnRefresh: TButton;
+    FrbRegion: TRadioButton;
+    FrbFull: TRadioButton;
+    FcbRes: TComboBox;
+    FedQuality: TEdit;
+    FbtnStream: TButton;
+    FlblStatus: TLabel;
+    FlblVersion: TLabel;
+    FbtnUpdate: TButton;
+    FStatusBar: TStatusBar;
+
+    procedure BuildUI;
+    procedure InitTray;
+    procedure RefreshPorts;
+    procedure ShowMain;
+    procedure StartStream;
+    procedure StopStream;
+
+    procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+    procedure FormResize(Sender: TObject);
+    procedure FormDestroy(Sender: TObject);
+    procedure TimerTimer(Sender: TObject);
+    procedure BtnRefreshClick(Sender: TObject);
+    procedure BtnStreamClick(Sender: TObject);
+    procedure BtnUpdateClick(Sender: TObject);
+    procedure MenuShowClick(Sender: TObject);
+    procedure MenuToggleClick(Sender: TObject);
+    procedure MenuExitClick(Sender: TObject);
+    procedure TrayDblClick(Sender: TObject);
+  public
+    constructor Create(AOwner: TComponent); override;
+  end;
+
+var
+  FormMain: TFormMain;
+
+implementation
+
+{ ---------------- 简易 HTTP GET（WinInet） ---------------- }
+function HttpGetText(const URL: string; out Content: string): Boolean;
+var
+  hInet, hUrl: HINTERNET;
+  buf: array[0..8191] of Byte;
+  n: DWORD;
+  s: TBytes;
+  t: DWORD;
+begin
+  Result := False;
+  Content := '';
+  hInet := InternetOpen('FishPC', INTERNET_OPEN_TYPE_PRECONFIG, nil, nil, 0);
+  if hInet = nil then
+    Exit;
+  try
+    t := 5000;
+    InternetSetOption(hInet, INTERNET_OPTION_CONNECT_TIMEOUT, @t, SizeOf(t));
+    InternetSetOption(hInet, INTERNET_OPTION_RECEIVE_TIMEOUT, @t, SizeOf(t));
+    InternetSetOption(hInet, INTERNET_OPTION_SEND_TIMEOUT, @t, SizeOf(t));
+
+    hUrl := InternetOpenUrl(hInet, PChar(URL), nil, 0,
+      INTERNET_FLAG_RELOAD or INTERNET_FLAG_NO_CACHE_WRITE, 0);
+    if hUrl = nil then
+      Exit;
+    try
+      while InternetReadFile(hUrl, @buf[0], SizeOf(buf), n) and (n > 0) do
+      begin
+        SetLength(s, Length(s) + Integer(n));
+        Move(buf[0], s[Length(s) - Integer(n)], n);
+      end;
+      Content := TEncoding.UTF8.GetString(s);
+      Result := True;
+    finally
+      InternetCloseHandle(hUrl);
+    end;
+  finally
+    InternetCloseHandle(hInet);
+  end;
+end;
+
+{ 从 JSON 文本里取一个字符串字段（简易解析） }
+function JsonStringValue(const Json, Key: string): string;
+var
+  p, q: Integer;
+  search: string;
+begin
+  Result := '';
+  search := '"' + Key + '"';
+  p := Pos(search, Json);
+  if p = 0 then
+    Exit;
+  q := PosEx(':', Json, p + Length(search));
+  if q = 0 then
+    Exit;
+  q := PosEx('"', Json, q + 1);
+  if q = 0 then
+    Exit;
+  p := PosEx('"', Json, q + 1);
+  if p = 0 then
+    Exit;
+  Result := Copy(Json, q + 1, p - q - 1);
+end;
+
+function VersionCmp(const A, B: string): Integer;
+var
+  sa, sb: string;
+  pa, pb, va, vb: Integer;
+begin
+  sa := A;
+  sb := B;
+  while (sa <> '') or (sb <> '') do
+  begin
+    pa := Pos('.', sa);
+    if pa = 0 then
+    begin
+      va := StrToIntDef(sa, 0);
+      sa := '';
+    end
+    else
+    begin
+      va := StrToIntDef(Copy(sa, 1, pa - 1), 0);
+      Delete(sa, 1, pa);
+    end;
+    pb := Pos('.', sb);
+    if pb = 0 then
+    begin
+      vb := StrToIntDef(sb, 0);
+      sb := '';
+    end
+    else
+    begin
+      vb := StrToIntDef(Copy(sb, 1, pb - 1), 0);
+      Delete(sb, 1, pb);
+    end;
+    if va <> vb then
+    begin
+      Result := va - vb;
+      Exit;
+    end;
+  end;
+  Result := 0;
+end;
+
+{ ---------------- 窗体 ---------------- }
+constructor TFormMain.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+
+  OnCloseQuery := FormCloseQuery;
+  OnResize := FormResize;
+  OnDestroy := FormDestroy;
+
+  BuildUI;
+  InitTray;
+
+  FTimer := TTimer.Create(Self);
+  FTimer.Interval := 300;
+  FTimer.OnTimer := TimerTimer;
+
+  RefreshPorts;
+  FTimer.Enabled := True;
+end;
+
+procedure TFormMain.BuildUI;
+var
+  lbl: TLabel;
+  gb: TGroupBox;
+begin
+  Caption := APP_TITLE;
+  BorderStyle := bsSingle;
+  BorderIcons := BorderIcons - [biMaximize];
+  Position := poScreenCenter;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := Self;
+  lbl.Caption := '设备';
+  lbl.Left := 12;
+  lbl.Top := 14;
+
+  FcbPort := TComboBox.Create(Self);
+  FcbPort.Parent := Self;
+  FcbPort.Left := 12;
+  FcbPort.Top := 32;
+  FcbPort.Width := 200;
+
+  FbtnRefresh := TButton.Create(Self);
+  FbtnRefresh.Parent := Self;
+  FbtnRefresh.Caption := '刷新';
+  FbtnRefresh.Left := 222;
+  FbtnRefresh.Top := 30;
+  FbtnRefresh.Width := 60;
+  FbtnRefresh.OnClick := BtnRefreshClick;
+
+  gb := TGroupBox.Create(Self);
+  gb.Parent := Self;
+  gb.Caption := '截取屏幕';
+  gb.Left := 12;
+  gb.Top := 68;
+  gb.Width := 430;
+  gb.Height := 150;
+
+  FrbRegion := TRadioButton.Create(Self);
+  FrbRegion.Parent := gb;
+  FrbRegion.Caption := '左上 240×240';
+  FrbRegion.Left := 16;
+  FrbRegion.Top := 24;
+  FrbRegion.Width := 130;
+  FrbRegion.Checked := True;
+
+  FrbFull := TRadioButton.Create(Self);
+  FrbFull.Parent := gb;
+  FrbFull.Caption := '全屏（缩放）';
+  FrbFull.Left := 160;
+  FrbFull.Top := 24;
+  FrbFull.Width := 130;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := '分辨率';
+  lbl.Left := 16;
+  lbl.Top := 58;
+
+  FcbRes := TComboBox.Create(Self);
+  FcbRes.Parent := gb;
+  FcbRes.Left := 78;
+  FcbRes.Top := 54;
+  FcbRes.Width := 64;
+  FcbRes.Style := csDropDownList;
+  FcbRes.Items.Add('60');
+  FcbRes.Items.Add('120');
+  FcbRes.Items.Add('240');
+  FcbRes.ItemIndex := 1;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := 'JPEG 质量';
+  lbl.Left := 190;
+  lbl.Top := 58;
+
+  FedQuality := TEdit.Create(Self);
+  FedQuality.Parent := gb;
+  FedQuality.Left := 270;
+  FedQuality.Top := 54;
+  FedQuality.Width := 40;
+  FedQuality.Text := '70';
+
+  FbtnStream := TButton.Create(Self);
+  FbtnStream.Parent := gb;
+  FbtnStream.Caption := '开始截屏';
+  FbtnStream.Left := 16;
+  FbtnStream.Top := 96;
+  FbtnStream.Width := 100;
+  FbtnStream.OnClick := BtnStreamClick;
+
+  FlblStatus := TLabel.Create(Self);
+  FlblStatus.Parent := gb;
+  FlblStatus.Caption := '未开始';
+  FlblStatus.Left := 130;
+  FlblStatus.Top := 102;
+
+  gb := TGroupBox.Create(Self);
+  gb.Parent := Self;
+  gb.Caption := '版本';
+  gb.Left := 12;
+  gb.Top := 228;
+  gb.Width := 430;
+  gb.Height := 70;
+
+  FlblVersion := TLabel.Create(Self);
+  FlblVersion.Parent := gb;
+  FlblVersion.Caption := '当前版本 v' + APP_VERSION;
+  FlblVersion.Left := 16;
+  FlblVersion.Top := 30;
+
+  FbtnUpdate := TButton.Create(Self);
+  FbtnUpdate.Parent := gb;
+  FbtnUpdate.Caption := '检测版本升级';
+  FbtnUpdate.Left := 270;
+  FbtnUpdate.Top := 22;
+  FbtnUpdate.Width := 140;
+  FbtnUpdate.OnClick := BtnUpdateClick;
+
+  FStatusBar := TStatusBar.Create(Self);
+  FStatusBar.Parent := Self;
+  FStatusBar.SimpleText := '就绪';
+
+  ClientWidth := 456;
+  ClientHeight := 340;
+end;
+
+procedure TFormMain.InitTray;
+var
+  mi: TMenuItem;
+begin
+  FPM := TPopupMenu.Create(Self);
+
+  mi := TMenuItem.Create(FPM);
+  mi.Caption := '显示主窗口';
+  mi.OnClick := MenuShowClick;
+  FPM.Items.Add(mi);
+
+  mi := TMenuItem.Create(FPM);
+  mi.Caption := '-';
+  FPM.Items.Add(mi);
+
+  mi := TMenuItem.Create(FPM);
+  mi.Caption := '截取屏幕（开始/停止）';
+  mi.OnClick := MenuToggleClick;
+  FPM.Items.Add(mi);
+
+  mi := TMenuItem.Create(FPM);
+  mi.Caption := '-';
+  FPM.Items.Add(mi);
+
+  mi := TMenuItem.Create(FPM);
+  mi.Caption := '退出';
+  mi.OnClick := MenuExitClick;
+  FPM.Items.Add(mi);
+
+  FTray := TTrayIcon.Create(Self);
+  FTray.Icon.Handle := LoadIcon(0, IDI_APPLICATION);
+  FTray.Hint := APP_TITLE;
+  FTray.PopupMenu := FPM;
+  FTray.OnDblClick := TrayDblClick;
+  FTray.Visible := True;
+end;
+
+procedure TFormMain.RefreshPorts;
+var
+  reg: TRegistry;
+  names: TStringList;
+  i: Integer;
+begin
+  FcbPort.Items.Clear;
+  names := TStringList.Create;
+  reg := TRegistry.Create(KEY_READ);
+  try
+    reg.RootKey := HKEY_LOCAL_MACHINE;
+    if reg.OpenKeyReadOnly('HARDWARE\DEVICEMAP\SERIALCOMM') then
+    begin
+      reg.GetValueNames(names);
+      for i := 0 to names.Count - 1 do
+        FcbPort.Items.Add(reg.ReadString(names[i]));
+      reg.CloseKey;
+    end;
+  finally
+    reg.Free;
+    names.Free;
+  end;
+  if FcbPort.Items.Count > 0 then
+    FcbPort.ItemIndex := 0;
+end;
+
+procedure TFormMain.ShowMain;
+begin
+  if WindowState = wsMinimized then
+    WindowState := wsNormal;
+  Show;
+  Application.BringToFront;
+  SetForegroundWindow(Handle);
+end;
+
+procedure TFormMain.StartStream;
+var
+  port: string;
+  res, q: Integer;
+begin
+  if FStream <> nil then
+    Exit;
+
+  port := Trim(FcbPort.Text);
+  if port = '' then
+  begin
+    ShowMessage('请先选择串口（点“刷新”）');
+    Exit;
+  end;
+
+  res := StrToIntDef(FcbRes.Text, 120);
+  q := StrToIntDef(Trim(FedQuality.Text), 70);
+  if (q < 10) or (q > 100) then
+  begin
+    ShowMessage('JPEG 质量应在 10~100');
+    Exit;
+  end;
+
+  FStream := TStreamThread.Create(port, res, q, FrbFull.Checked);
+  FbtnStream.Caption := '停止截屏';
+  FStatusBar.SimpleText := '开始截屏';
+end;
+
+procedure TFormMain.StopStream;
+begin
+  if FStream <> nil then
+  begin
+    FStream.Terminate;
+    FStream.WaitFor;
+    FreeAndNil(FStream);
+  end;
+  FbtnStream.Caption := '开始截屏';
+end;
+
+procedure TFormMain.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+begin
+  if not FExiting then
+  begin
+    CanClose := False;
+    Hide;
+  end;
+end;
+
+procedure TFormMain.FormResize(Sender: TObject);
+begin
+  if WindowState = wsMinimized then
+    Hide;
+end;
+
+procedure TFormMain.FormDestroy(Sender: TObject);
+begin
+  if FStream <> nil then
+  begin
+    FStream.Terminate;
+    FStream.WaitFor;
+    FreeAndNil(FStream);
+  end;
+end;
+
+procedure TFormMain.TimerTimer(Sender: TObject);
+var
+  err: string;
+begin
+  if FStream = nil then
+    Exit;
+
+  err := FStream.TakeError;
+  if err <> '' then
+  begin
+    FlblStatus.Caption := '错误: ' + err;
+    FStatusBar.SimpleText := '错误: ' + err;
+    FreeAndNil(FStream);
+    FbtnStream.Caption := '开始截屏';
+    Exit;
+  end;
+
+  if FStream.Finished then
+  begin
+    FlblStatus.Caption := '已停止';
+    FbtnStream.Caption := '开始截屏';
+    FreeAndNil(FStream);
+    Exit;
+  end;
+
+  FlblStatus.Caption := Format('发送中 %.1f fps  (%d B/帧)',
+    [FStream.FPS, FStream.LastSize]);
+end;
+
+procedure TFormMain.BtnRefreshClick(Sender: TObject);
+begin
+  RefreshPorts;
+end;
+
+procedure TFormMain.BtnStreamClick(Sender: TObject);
+begin
+  if FStream <> nil then
+    StopStream
+  else
+    StartStream;
+end;
+
+procedure TFormMain.MenuShowClick(Sender: TObject);
+begin
+  ShowMain;
+end;
+
+procedure TFormMain.MenuToggleClick(Sender: TObject);
+begin
+  if FStream <> nil then
+    StopStream
+  else
+    StartStream;
+end;
+
+procedure TFormMain.MenuExitClick(Sender: TObject);
+begin
+  FExiting := True;
+  Close;
+end;
+
+procedure TFormMain.TrayDblClick(Sender: TObject);
+begin
+  ShowMain;
+end;
+
+procedure TFormMain.BtnUpdateClick(Sender: TObject);
+var
+  json, latest, url, notes, msg: string;
+begin
+  if UPDATE_URL = '' then
+  begin
+    ShowMessage('当前版本 v' + APP_VERSION + #13#10#13#10 +
+      '未配置更新地址（UPDATE_URL 为空）');
+    Exit;
+  end;
+
+  if not HttpGetText(UPDATE_URL, json) then
+  begin
+    ShowMessage('检查失败：无法连接更新地址');
+    Exit;
+  end;
+
+  latest := JsonStringValue(json, 'version');
+  url := JsonStringValue(json, 'url');
+  notes := JsonStringValue(json, 'notes');
+
+  if (latest <> '') and (VersionCmp(latest, APP_VERSION) > 0) then
+  begin
+    msg := '发现新版本 v' + latest + '（当前 v' + APP_VERSION + '）';
+    if notes <> '' then
+      msg := msg + #13#10#13#10 + notes;
+    if url <> '' then
+      msg := msg + #13#10#13#10 + '下载地址：' + #13#10 + url;
+    ShowMessage(msg);
+  end
+  else
+    ShowMessage('当前已是最新版本 v' + APP_VERSION);
+end;
+
+end.

@@ -2,47 +2,52 @@
 
 把电脑屏幕实时发送到 **ESP32-S3 + 240×240 屏**（Fish 项目）的 Windows 端工具。
 
-## 文件
+## 主程序：Delphi（Win32 VCL）
+
+位于 `delphi/` 目录，Delphi XE8 编写的正式 Windows 程序：
 
 | 文件 | 说明 |
 |---|---|
-| `fish_pc.py` | 窗口程序：截取屏幕发送、最小化到系统托盘、检测版本升级 |
-| `send_video.py` | 命令行版发送工具，便于调试/测帧率 |
-| `PROTOCOL.md` | 视频帧协议（USB 与 WiFi 共用） |
+| `FishPC.dpr` | 工程文件（Delphi 打开它即可） |
+| `FishPCMain.pas` / `.dfm` | 主窗口：界面、托盘、版本检查 |
+| `FishStream.pas` | 后台发送线程（截屏 → JPEG → 串口 → 等 ACK） |
+| `FishCapture.pas` | 屏幕截取 + 缩放 + JPEG 编码（GDI + VCL） |
+| `FishSerial.pas` | 串口收发（Win32 API） |
+| `FishPC.rc` / `FishPC.res` | 版本信息资源 |
 
-## 安装依赖
+**编译**：用 Delphi（XE8 或更高）打开 `delphi/FishPC.dpr`，Build 即可（纯 VCL，无第三方控件）。
+`delphi/FishPC.exe` 是已编译好的 Win32 程序，可直接运行。
 
-```bash
-pip install pyserial pillow pystray
-pip install mss        # 可选：更快的截屏；没有则用 PIL.ImageGrab
-```
+### 功能
 
-## 窗口程序
-
-```bash
-python fish_pc.py
-```
-
-- **设备**：按 VID:PID `303A:1001` 自动识别 ESP32 串口，也可手动选
-- **截取屏幕**：范围可选「左上 240×240」或「全屏（缩放）」；分辨率 60/120/240；JPEG 质量可调
-- **最小化到托盘**：关闭/最小化窗口隐藏到任务栏通知区；托盘右键可「显示主窗口 / 截取屏幕 / 退出」
-- **检测版本升级**：读取 `fish_pc.py` 里的 `UPDATE_URL` 返回的 JSON
+- **截取屏幕**：范围「左上 240×240」或「全屏（缩放）」；分辨率 60/120/240；JPEG 质量可调
+- **最小化到托盘**：关闭/最小化窗口隐藏到任务栏通知区；托盘双击或右键「显示主窗口」恢复
+- **检测版本升级**：读取 `FishPCMain.pas` 中的 `UPDATE_URL` 返回的 JSON
   （`{"version": "0.2.0", "url": "https://...", "notes": "说明"}`）；留空则只提示当前版本
+- 串口从注册表枚举所有 COM，手动选择
 
-## 命令行版
+### 协议
 
-```bash
-python send_video.py COM28                 # 左上 240x240 → 120x120 发送
-python send_video.py COM28 --full          # 全屏缩放
-python send_video.py COM28 --res 240       # 240 满分辨率
-python send_video.py COM28 --image test.jpg
+与设备端一致（`FISH` 帧，见 [PROTOCOL.md](PROTOCOL.md)）：
+
+```
+"FISH" | ver=1 | type=1(JPEG) | width u16 | height u16 | seq u32 | len u32 | JPEG
 ```
 
-设备每处理完一帧回 1 字节 ACK（`0xA5`），脚本按 ACK 控制节奏；`--fps` 是最高帧率上限。
+设备每处理完一帧回 1 字节 ACK（`0xA5`），程序按 ACK 节流。
+
+## 命令行工具：Python（调试用）
+
+`send_video.py` 便于快速测帧率，依赖 pyserial/pillow/mss：
+
+```bash
+pip install pyserial pillow mss
+python send_video.py COM28            # 左上 240x240 -> 120x120
+python send_video.py COM28 --res 240  # 满分辨率
+python send_video.py COM28 --full     # 全屏缩放
+```
 
 ## 说明
 
-- 串口号是 Windows 给 USB CDC 设备分配的虚拟 COM 口，换 USB 口后可能变化；
-  窗口程序会自动识别。
-- 数据格式见 [PROTOCOL.md](PROTOCOL.md)。
+- 串口号是 Windows 给 USB CDC 设备分配的虚拟 COM 口，换 USB 口后可能变化。
 - 设备端固件在 Fish 主工程里（不在本仓库）。

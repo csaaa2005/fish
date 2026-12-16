@@ -1,5 +1,10 @@
 __pycache__/
 *.pyc
 *.pyo
+*.dcu
+*.local
+__history/
+*.identcache
+*.~*
 .DS_Store
 Thumbs.db
