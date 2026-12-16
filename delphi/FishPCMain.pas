@@ -82,6 +82,8 @@ type
     procedure TimerTimer(Sender: TObject);
     procedure ConnChange(Sender: TObject);
     procedure StretchChange(Sender: TObject);
+    procedure FormMouseWheel(Sender: TObject; Shift: TShiftState;
+      WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -211,6 +213,7 @@ begin
   OnCloseQuery := FormCloseQuery;
   OnResize := FormResize;
   OnDestroy := FormDestroy;
+  OnMouseWheel := FormMouseWheel;
 
   BuildUI;
   InitTray;
@@ -339,6 +342,12 @@ begin
   FedQuality.Top := 54;
   FedQuality.Width := 40;
   FedQuality.Text := '70';
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := '%';
+  lbl.Left := 314;
+  lbl.Top := 58;
 
   FbtnStream := TButton.Create(Self);
   FbtnStream.Parent := gb;
@@ -876,6 +885,28 @@ end;
 procedure TFormMain.StretchChange(Sender: TObject);
 begin
   GStretchImage := FchkStretch.Checked;
+end;
+
+procedure TFormMain.FormMouseWheel(Sender: TObject; Shift: TShiftState;
+  WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+var
+  q: Integer;
+begin
+  { 鼠标停在「JPEG 质量」输入框上时，滚轮调整质量（每格 5%） }
+  if PtInRect(FedQuality.ClientRect, FedQuality.ScreenToClient(MousePos)) then
+  begin
+    q := StrToIntDef(Trim(FedQuality.Text), 70);
+    if WheelDelta > 0 then
+      Inc(q, 5)
+    else
+      Dec(q, 5);
+    if q < 10 then
+      q := 10;
+    if q > 100 then
+      q := 100;
+    FedQuality.Text := IntToStr(q);
+    Handled := True;
+  end;
 end;
 
 procedure TFormMain.StopStream;
