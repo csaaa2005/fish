@@ -3,13 +3,22 @@
 interface
 
 uses
-  System.SysUtils, System.Classes, System.SyncObjs,
+  Winapi.Windows, System.SysUtils, System.Classes, System.SyncObjs,
   FishSerial, FishWinUsb, FishCapture;
 
 var
-  { 区域抓屏的左上角（由主窗口的抓取框位置更新） }
+  { 当前截屏区域（屏幕坐标）：区域模式 240×240 / 屏幕模式整个显示器 }
+  GCaptureRect: TRect;
+  { <>0 时按该窗口的客户区截屏（窗口模式）；每帧重新计算，跟随窗口移动/缩放 }
+  GCaptureHwnd: HWND = 0;
+  { 是否保存过 240×240 的位置 }
+  GHasCapturePos: Boolean = False;
+  { 区域模式保存的左上角（注册表里存的是它） }
   GCaptureX: Integer = 0;
   GCaptureY: Integer = 0;
+
+{ 取当前要截的屏幕矩形（窗口模式下按窗口客户区实时计算） }
+function CurrentCaptureRect: TRect;
 
 type
   TStreamThread = class(TThread)
@@ -18,7 +27,6 @@ type
     FUseWinUsb: Boolean;
     FRes: Integer;
     FQuality: Integer;
-    FFull: Boolean;
     FFPS: Single;
     FLastSize: Integer;
     FError: string;
@@ -30,7 +38,7 @@ type
     procedure Execute; override;
   public
     constructor Create(const APort: string; ARes, AQuality: Integer;
-      AFull: Boolean; AUseWinUsb: Boolean = False);
+      AUseWinUsb: Boolean = False);
     destructor Destroy; override;
     property FPS: Single read FFPS;
     property LastSize: Integer read FLastSize;
@@ -39,15 +47,31 @@ type
 
 implementation
 
+function CurrentCaptureRect: TRect;
+var
+  r: TRect;
+begin
+  Result := GCaptureRect;
+  if (GCaptureHwnd <> 0) and IsWindow(GCaptureHwnd) and
+    (not IsIconic(GCaptureHwnd)) then
+  begin
+    if GetClientRect(GCaptureHwnd, r) and (r.Right > 0) and (r.Bottom > 0) then
+    begin
+      MapWindowPoints(GCaptureHwnd, 0, r, 2);   // 客户区坐标 → 屏幕坐标
+      GCaptureRect := r;                        // 记住最近一次有效矩形
+      Result := r;
+    end;
+  end;
+end;
+
 constructor TStreamThread.Create(const APort: string; ARes, AQuality: Integer;
-  AFull: Boolean; AUseWinUsb: Boolean);
+  AUseWinUsb: Boolean);
 begin
   inherited Create(False);
   FreeOnTerminate := False;
   FPort := APort;
   FRes := ARes;
   FQuality := AQuality;
-  FFull := AFull;
   FUseWinUsb := AUseWinUsb;
   FLock := TCriticalSection.Create;
 end;
@@ -120,6 +144,7 @@ var
   n0: Cardinal;
   i: Integer;
   ok: Boolean;
+  r: TRect;
 begin
   sp := nil;
   usb := nil;
@@ -145,7 +170,8 @@ begin
     end;
 
     seq := 0;
-    cur := CaptureJpeg(FRes, FFull, FQuality, GCaptureX, GCaptureY);
+    r := CurrentCaptureRect;
+    cur := CaptureJpegRect(FRes, FQuality, r);
     t0 := GetTickCount;
     n0 := 0;
 
@@ -170,7 +196,8 @@ begin
       Inc(seq);
 
       // 设备解码期间准备下一帧
-      nxt := CaptureJpeg(FRes, FFull, FQuality, GCaptureX, GCaptureY);
+      r := CurrentCaptureRect;
+      nxt := CaptureJpegRect(FRes, FQuality, r);
       cur.Free;
       cur := nxt;
 

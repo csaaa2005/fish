@@ -3,7 +3,7 @@
 interface
 
 uses
-  Winapi.Windows, Winapi.Messages, Winapi.WinInet,
+  Winapi.Windows, Winapi.Messages, Winapi.WinInet, Winapi.MultiMon,
   System.SysUtils, System.Types, System.Classes, System.StrUtils, System.Win.Registry,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
@@ -17,12 +17,20 @@ const
   // 留空则点击“检测版本升级”只提示当前版本
   UPDATE_URL = '';
 
+  // 截屏方式
+  CAPMODE_LAST   = 0;   // 按上次保存的位置（240×240）
+  CAPMODE_REGION = 1;   // 按 240×240，鼠标点位置
+  CAPMODE_WINDOW = 2;   // 按窗口，鼠标选窗口
+  CAPMODE_SCREEN = 3;   // 按屏幕，鼠标选显示器
+
 type
   TFormMain = class(TForm)
   private
     FStream: TStreamThread;
     FFrame: TCaptureFrame;
     FPicking: Boolean;
+    FPickKind: Integer;
+    FPickTarget: HWND;
     FPickButtonWasDown: Boolean;
     FPickTimer: TTimer;
     FTray: TTrayIcon;
@@ -33,8 +41,7 @@ type
     FcbConn: TComboBox;
     FcbPort: TComboBox;
     FbtnRefresh: TButton;
-    FrbRegion: TRadioButton;
-    FrbFull: TRadioButton;
+    FcbMode: TComboBox;
     FcbRes: TComboBox;
     FedQuality: TEdit;
     FbtnStream: TButton;
@@ -52,6 +59,7 @@ type
     function ValidateStart: Boolean;
     procedure CreateStream;
     procedure StartStream;
+    procedure StartPick(AKind: Integer);
     procedure PickTimer(Sender: TObject);
     procedure FinishPick;
     procedure CancelPick;
@@ -64,8 +72,6 @@ type
     procedure FormDestroy(Sender: TObject);
     procedure TimerTimer(Sender: TObject);
     procedure ConnChange(Sender: TObject);
-    procedure ModeChange(Sender: TObject);
-    procedure FrameMoved(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -203,10 +209,7 @@ begin
   FFrame := TCaptureFrame.Create(Self);
   FFrame.Left := 80;
   FFrame.Top := 80;
-  FFrame.OnMoved := FrameMoved;
-  FFrame.Show;
-  LoadCapturePos;      // 恢复上次保存的抓取位置
-  FrameMoved(nil);
+  LoadCapturePos;      // 恢复上次保存的抓取位置（红框开始时不显示）
 
   { 取位置用的定时器：让红框跟着鼠标走、检测左键点击 }
   FPickTimer := TTimer.Create(Self);
@@ -279,22 +282,23 @@ begin
   gb.Width := 430;
   gb.Height := 150;
 
-  FrbRegion := TRadioButton.Create(Self);
-  FrbRegion.Parent := gb;
-  FrbRegion.Caption := '区域 240×240（拖动红框）';
-  FrbRegion.Left := 16;
-  FrbRegion.Top := 24;
-  FrbRegion.Width := 200;
-  FrbRegion.Checked := True;
-  FrbRegion.OnClick := ModeChange;
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := '截屏方式';
+  lbl.Left := 16;
+  lbl.Top := 24;
 
-  FrbFull := TRadioButton.Create(Self);
-  FrbFull.Parent := gb;
-  FrbFull.Caption := '全屏（缩放）';
-  FrbFull.Left := 220;
-  FrbFull.Top := 24;
-  FrbFull.Width := 130;
-  FrbFull.OnClick := ModeChange;
+  FcbMode := TComboBox.Create(Self);
+  FcbMode.Parent := gb;
+  FcbMode.Left := 82;
+  FcbMode.Top := 20;
+  FcbMode.Width := 220;
+  FcbMode.Style := csDropDownList;
+  FcbMode.Items.Add('按上次保存截屏');
+  FcbMode.Items.Add('按 240×240 截屏（鼠标选位置）');
+  FcbMode.Items.Add('按窗口截屏（鼠标选窗口）');
+  FcbMode.Items.Add('按屏幕截屏（鼠标选显示器）');
+  FcbMode.ItemIndex := 0;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
@@ -509,9 +513,41 @@ begin
   res := StrToIntDef(FcbRes.Text, 120);
   q := StrToIntDef(Trim(FedQuality.Text), 70);
 
-  FStream := TStreamThread.Create(port, res, q, FrbFull.Checked, useWinUsb);
+  FStream := TStreamThread.Create(port, res, q, useWinUsb);
   FbtnStream.Caption := '停止截屏';
   FStatusBar.SimpleText := '开始截屏';
+end;
+
+procedure TFormMain.StartPick(AKind: Integer);
+begin
+  FPickKind := AKind;
+  FPicking := True;
+  FPickButtonWasDown := False;
+  FPickTarget := 0;
+  FFrame.Visible := True;
+  FFrame.BringToFront;
+  Screen.Cursor := crCross;
+  FPickTimer.Enabled := True;
+
+  case AKind of
+    CAPMODE_REGION:
+      begin
+        FFrame.SetFixedSize;
+        FStatusBar.SimpleText := '移动鼠标，让红框右下角对准目标，点击左键确认';
+      end;
+    CAPMODE_WINDOW:
+      begin
+        FStatusBar.SimpleText := '鼠标移到目标窗口上（红框会框住它），点击左键确认';
+      end;
+    CAPMODE_SCREEN:
+      begin
+        FStatusBar.SimpleText := Format('检测到 %d 个屏幕，鼠标移到目标屏幕点击左键确认',
+          [Screen.MonitorCount]);
+      end;
+  end;
+
+  if FchkHide.Checked then
+    Hide;
 end;
 
 procedure TFormMain.StartStream;
@@ -519,39 +555,101 @@ begin
   if not ValidateStart then
     Exit;
 
-  if FrbRegion.Checked then
-  begin
-    { 区域模式：进入"红框跟着鼠标"取位置状态，左键点击确认 }
-    FPicking := True;
-    FPickButtonWasDown := False;
-    FFrame.Visible := True;
-    FFrame.BringToFront;
-    Screen.Cursor := crCross;
-    FPickTimer.Enabled := True;
-    FStatusBar.SimpleText := '移动鼠标，让红框右下角对准目标，点击左键确认';
-    if FchkHide.Checked then
-      Hide;
-    Exit;
+  case FcbMode.ItemIndex of
+    CAPMODE_LAST:
+      begin
+        if GHasCapturePos then
+        begin
+          GCaptureHwnd := 0;
+          GCaptureRect := Rect(GCaptureX, GCaptureY,
+            GCaptureX + CAPTURE_SIZE, GCaptureY + CAPTURE_SIZE);
+          CreateStream;
+          if FchkHide.Checked then
+            Hide;
+        end
+        else
+          StartPick(CAPMODE_REGION);   // 还没保存过位置 → 先让鼠标选一次
+      end;
+    CAPMODE_REGION:
+      StartPick(CAPMODE_REGION);
+    CAPMODE_WINDOW:
+      StartPick(CAPMODE_WINDOW);
+    CAPMODE_SCREEN:
+      StartPick(CAPMODE_SCREEN);
+  else
+    begin
+      CreateStream;
+      if FchkHide.Checked then
+        Hide;
+    end;
   end;
+end;
 
-  CreateStream;
-  if FchkHide.Checked then
-    Hide;
+function IsOurWindow(h: HWND): Boolean;
+var
+  pid: DWORD;
+begin
+  Result := False;
+  if h = 0 then
+    Exit;
+  pid := 0;
+  GetWindowThreadProcessId(h, pid);
+  Result := (pid = GetCurrentProcessId);
+end;
+
+function MonitorRect(hMon: HMONITOR; out R: TRect): Boolean;
+var
+  mi: TMonitorInfo;
+begin
+  mi.cbSize := SizeOf(TMonitorInfo);
+  Result := GetMonitorInfo(hMon, @mi);
+  if Result then
+    R := mi.rcMonitor;
 end;
 
 procedure TFormMain.PickTimer(Sender: TObject);
 var
   pt: TPoint;
+  h: HWND;
+  r: TRect;
 begin
   if (not FPicking) or (FFrame = nil) then
     Exit;
 
   GetCursorPos(pt);
-  { 让鼠标正处于红框的右下角 }
-  FFrame.Left := pt.X - FFrame.Width;
-  FFrame.Top := pt.Y - FFrame.Height;
 
-  { 按一下再松开 = 确定位置 }
+  case FPickKind of
+    CAPMODE_REGION:
+      begin
+        { 让鼠标正处于红框的右下角 }
+        FFrame.Left := pt.X - FFrame.Width;
+        FFrame.Top := pt.Y - FFrame.Height;
+      end;
+
+    CAPMODE_WINDOW:
+      begin
+        h := WindowFromPoint(pt);
+        if h <> 0 then
+          h := GetAncestor(h, GA_ROOT);
+        if (h <> 0) and (h <> GetDesktopWindow) and (not IsOurWindow(h)) then
+        begin
+          if GetWindowRect(h, r) then
+          begin
+            FPickTarget := h;
+            FFrame.SetCaptureBounds(r);
+          end;
+        end;
+      end;
+
+    CAPMODE_SCREEN:
+      begin
+        h := MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        if (h <> 0) and (MonitorRect(h, r)) then
+          FFrame.SetCaptureBounds(r);
+      end;
+  end;
+
+  { 按一下再松开 = 确定 }
   if FPickButtonWasDown then
   begin
     if GetAsyncKeyState(VK_LBUTTON) >= 0 then
@@ -570,14 +668,33 @@ begin
   FPickTimer.Enabled := False;
   Screen.Cursor := crDefault;
 
-  if FFrame <> nil then
-  begin
-    GCaptureX := FFrame.CaptureRect.Left;
-    GCaptureY := FFrame.CaptureRect.Top;
-    FFrame.Visible := False;   // 红框消失
+  case FPickKind of
+    CAPMODE_REGION:
+      begin
+        GCaptureHwnd := 0;
+        GCaptureX := FFrame.CaptureRect.Left;
+        GCaptureY := FFrame.CaptureRect.Top;
+        GCaptureRect := Rect(GCaptureX, GCaptureY,
+          GCaptureX + CAPTURE_SIZE, GCaptureY + CAPTURE_SIZE);
+        GHasCapturePos := True;
+        SaveCapturePos;
+      end;
+    CAPMODE_WINDOW:
+      begin
+        GCaptureHwnd := FPickTarget;
+        GCaptureRect := FFrame.CaptureRect;   // 先填窗口矩形；之后按客户区实时取
+      end;
+    CAPMODE_SCREEN:
+      begin
+        GCaptureHwnd := 0;
+        GCaptureRect := FFrame.CaptureRect;
+      end;
   end;
 
-  SaveCapturePos;
+  if FFrame <> nil then
+    FFrame.Visible := False;   // 红框消失
+  FPickKind := 0;
+
   CreateStream;
   if FchkHide.Checked then
     Hide;
@@ -586,10 +703,11 @@ end;
 procedure TFormMain.CancelPick;
 begin
   FPicking := False;
+  FPickKind := 0;
   FPickTimer.Enabled := False;
   Screen.Cursor := crDefault;
   if FFrame <> nil then
-    FFrame.Visible := FrbRegion.Checked;
+    FFrame.Visible := False;
 end;
 
 procedure TFormMain.SaveCapturePos;
@@ -627,8 +745,11 @@ begin
           y := reg.ReadInteger('CaptureY');
           GCaptureX := x;
           GCaptureY := y;
+          GCaptureRect := Rect(x, y, x + CAPTURE_SIZE, y + CAPTURE_SIZE);
+          GHasCapturePos := True;
           if FFrame <> nil then
           begin
+            FFrame.SetFixedSize;
             FFrame.Left := x - CAPTURE_BORDER;
             FFrame.Top := y - CAPTURE_BORDER;
           end;
@@ -649,26 +770,6 @@ begin
   FbtnRefresh.Enabled := (FcbConn.ItemIndex = 1);
 end;
 
-procedure TFormMain.ModeChange(Sender: TObject);
-begin
-  if FFrame = nil then
-    Exit;
-  if FPicking then
-  begin
-    CancelPick;
-    Exit;
-  end;
-  FFrame.Visible := FrbRegion.Checked;
-end;
-
-procedure TFormMain.FrameMoved(Sender: TObject);
-begin
-  if FFrame = nil then
-    Exit;
-  GCaptureX := FFrame.CaptureRect.Left;
-  GCaptureY := FFrame.CaptureRect.Top;
-end;
-
 procedure TFormMain.StopStream;
 begin
   if FStream <> nil then
@@ -678,9 +779,8 @@ begin
     FreeAndNil(FStream);
   end;
   FbtnStream.Caption := '开始截屏';
-  { 停止后把红框放回当前抓取位置（区域模式） }
   if (FFrame <> nil) and (not FPicking) then
-    FFrame.Visible := FrbRegion.Checked;
+    FFrame.Visible := False;
 end;
 
 procedure TFormMain.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
