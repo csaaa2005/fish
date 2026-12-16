@@ -92,7 +92,7 @@ var
   negVer: DWORD;
   pIfList: Pointer;
   pifs: PWlanInterfaceInfoList;
-  i, j, k: Integer;
+  i, j, k, attempt: Integer;
   pAv: Pointer;
   avList: PWlanAvailableNetworkList;
   raw: RawByteString;
@@ -114,56 +114,63 @@ begin
     try
       pifs := pIfList;
 
-      { 先触发一次扫描（异步，列表是缓存的），等一会儿再取 }
+      { 先触发一次扫描（异步），然后轮询列表直到拿到结果（最多约 6 秒） }
       for i := 0 to Integer(pifs^.NumberOfItems) - 1 do
         WlanScan(hClient, @pifs^.InterfaceInfo[i].InterfaceGuid, nil, nil, nil);
-      Sleep(1500);
 
-      for i := 0 to Integer(pifs^.NumberOfItems) - 1 do
+      for attempt := 1 to 12 do
       begin
-        pAv := nil;
-        if WlanGetAvailableNetworkList(hClient,
-          @pifs^.InterfaceInfo[i].InterfaceGuid,
-          WLAN_AVAILABLE_NETWORK_INCLUDE_ALL_ADHOC_PROFILES or
-          WLAN_AVAILABLE_NETWORK_INCLUDE_ALL_MANUAL_HIDDEN_PROFILES,
-          nil, @pAv) = 0 then
-        begin
-          try
-            if pAv <> nil then
-            begin
-              avList := pAv;
-              for j := 0 to Integer(avList^.NumberOfItems) - 1 do
-              begin
-                if (avList^.Network[j].Ssid.Len = 0) or
-                   (avList^.Network[j].Ssid.Len > 32) then
-                  Continue;
-                SetLength(raw, avList^.Network[j].Ssid.Len);
-                Move(avList^.Network[j].Ssid.Ssid[0], raw[1], Length(raw));
-                q := Integer(avList^.Network[j].SignalQuality);
+        Sleep(500);
 
-                found := False;
-                for k := 0 to High(Aps) do
-                  if SameRaw(Aps[k].SsidRaw, raw) then
-                  begin
-                    found := True;
-                    if q > Aps[k].Quality then
-                      Aps[k].Quality := q;
-                    Break;
-                  end;
-                if not found then
+        for i := 0 to Integer(pifs^.NumberOfItems) - 1 do
+        begin
+          pAv := nil;
+          if WlanGetAvailableNetworkList(hClient,
+            @pifs^.InterfaceInfo[i].InterfaceGuid,
+            WLAN_AVAILABLE_NETWORK_INCLUDE_ALL_ADHOC_PROFILES or
+            WLAN_AVAILABLE_NETWORK_INCLUDE_ALL_MANUAL_HIDDEN_PROFILES,
+            nil, @pAv) = 0 then
+          begin
+            try
+              if pAv <> nil then
+              begin
+                avList := pAv;
+                for j := 0 to Integer(avList^.NumberOfItems) - 1 do
                 begin
-                  tmp.SsidRaw := raw;
-                  tmp.Quality := q;
-                  SetLength(Aps, Length(Aps) + 1);
-                  Aps[High(Aps)] := tmp;
+                  if (avList^.Network[j].Ssid.Len = 0) or
+                     (avList^.Network[j].Ssid.Len > 32) then
+                    Continue;
+                  SetLength(raw, avList^.Network[j].Ssid.Len);
+                  Move(avList^.Network[j].Ssid.Ssid[0], raw[1], Length(raw));
+                  q := Integer(avList^.Network[j].SignalQuality);
+
+                  found := False;
+                  for k := 0 to High(Aps) do
+                    if SameRaw(Aps[k].SsidRaw, raw) then
+                    begin
+                      found := True;
+                      if q > Aps[k].Quality then
+                        Aps[k].Quality := q;
+                      Break;
+                    end;
+                  if not found then
+                  begin
+                    tmp.SsidRaw := raw;
+                    tmp.Quality := q;
+                    SetLength(Aps, Length(Aps) + 1);
+                    Aps[High(Aps)] := tmp;
+                  end;
                 end;
               end;
+            finally
+              if pAv <> nil then
+                WlanFreeMemory(pAv);
             end;
-          finally
-            if pAv <> nil then
-              WlanFreeMemory(pAv);
           end;
         end;
+
+        if Length(Aps) > 0 then
+          Break;
       end;
     finally
       WlanFreeMemory(pIfList);
