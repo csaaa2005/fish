@@ -15,8 +15,10 @@ type
   private
     FDeviceHandle: THandle;
     FInterface: THandle;
+    FEvent: THandle;
     FPipeIn: Byte;
     FPipeOut: Byte;
+    FLastError: string;
   public
     constructor Create;
     destructor Destroy; override;
@@ -25,6 +27,7 @@ type
     function Opened: Boolean;
     function Write(const Buf; Count: Integer): Boolean;
     function ReadAck(TimeoutMs: Integer): Boolean;
+    property LastError: string read FLastError;
   end;
 
 implementation
@@ -34,6 +37,8 @@ const
   DIGCF_DEVICEINTERFACE = $00000010;
   PIPE_TRANSFER_TIMEOUT = 3;
   USBD_PIPE_TYPE_BULK   = 2;
+  FILE_FLAG_OVERLAPPED  = $40000000;
+  ERROR_IO_PENDING      = 997;
 
 type
   TSpDeviceInfoData = record
@@ -49,7 +54,6 @@ type
     Flags: DWORD;
     Reserved: ULONG_PTR;
   end;
-  PSpDeviceInterfaceData = ^TSpDeviceInterfaceData;
 
   TSpDeviceInterfaceDetailDataW = packed record
     cbSize: DWORD;
@@ -114,13 +118,19 @@ function WinUsb_ReadPipe(InterfaceHandle: THandle; PipeID: Byte;
   Buffer: Pointer; Length: ULONG; out LengthTransferred: ULONG;
   Overlapped: Pointer): BOOL; stdcall; external 'winusb.dll';
 
+function GetOverlappedResult(hFile: THandle; lpOverlapped: POverlapped;
+  lpNumberOfBytesTransferred: PDWORD; bWait: BOOL): BOOL; stdcall;
+  external 'kernel32.dll';
+
 constructor TWinUsbDevice.Create;
 begin
   inherited;
   FDeviceHandle := INVALID_HANDLE_VALUE;
   FInterface := 0;
+  FEvent := 0;
   FPipeIn := 0;
   FPipeOut := 0;
+  FLastError := '';
 end;
 
 destructor TWinUsbDevice.Destroy;
@@ -146,6 +156,11 @@ begin
     CloseHandle(FDeviceHandle);
     FDeviceHandle := INVALID_HANDLE_VALUE;
   end;
+  if FEvent <> 0 then
+  begin
+    CloseHandle(FEvent);
+    FEvent := 0;
+  end;
   FPipeIn := 0;
   FPipeOut := 0;
 end;
@@ -162,14 +177,19 @@ var
   i: Integer;
   timeoutMs: ULONG;
   found: Boolean;
+  err: DWORD;
 begin
   Result := False;
+  FLastError := '';
   Close;
 
   hDevInfo := SetupDiGetClassDevsW(@AInterfaceGuid, nil, 0,
     DIGCF_PRESENT or DIGCF_DEVICEINTERFACE);
   if hDevInfo = THandle(INVALID_HANDLE_VALUE) then
+  begin
+    FLastError := Format('SetupDiGetClassDevs 失败 (err %d)', [GetLastError]);
     Exit;
+  end;
 
   try
     found := False;
@@ -189,9 +209,14 @@ begin
       if SetupDiGetDeviceInterfaceDetailW(hDevInfo, @iface, @detail,
         SizeOf(detail), reqSize, nil) then
       begin
+        if FEvent = 0 then
+          FEvent := CreateEvent(nil, True, False, nil);
+
+        { 注意：WinUsb_Initialize 要求句柄带 FILE_FLAG_OVERLAPPED 打开，
+          否则会失败（错误 6，无效句柄） }
         FDeviceHandle := CreateFileW(PWideChar(@detail.DevicePath[0]),
           GENERIC_READ or GENERIC_WRITE, FILE_SHARE_READ or FILE_SHARE_WRITE,
-          nil, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+          nil, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL or FILE_FLAG_OVERLAPPED, 0);
 
         if FDeviceHandle <> INVALID_HANDLE_VALUE then
         begin
@@ -224,16 +249,46 @@ begin
                 WinUsb_SetPipePolicy(FInterface, FPipeOut,
                   PIPE_TRANSFER_TIMEOUT, SizeOf(timeoutMs), @timeoutMs);
                 found := True;
-              end;
+              end
+              else
+                FLastError := Format('未找到 Bulk 管道 (in=%d out=%d, endpoints=%d)',
+                  [FPipeIn, FPipeOut, ifd.bNumEndpoints]);
+            end
+            else
+            begin
+              err := GetLastError;
+              FLastError := Format('WinUsb_QueryInterfaceSettings 失败 (err %d)', [err]);
             end;
+          end
+          else
+          begin
+            err := GetLastError;
+            FLastError := Format('WinUsb_Initialize 失败 (err %d)', [err]);
           end;
           if not found then
             Close;   // 关掉这次打开的句柄，继续找下一个
+        end
+        else
+        begin
+          err := GetLastError;
+          FLastError := Format('CreateFile 失败 (err %d)', [err]);
         end;
+      end
+      else
+      begin
+        err := GetLastError;
+        FLastError := Format('SetupDiGetDeviceInterfaceDetail 失败 (err %d)', [err]);
       end;
     end;
 
     Result := found;
+    if not found then
+    begin
+      if idx = 0 then
+        FLastError := '没找到设备接口（设备可能不在 USB 模式）'
+      else if FLastError = '' then
+        FLastError := '设备接口存在但打开失败';
+    end;
   finally
     SetupDiDestroyDeviceInfoList(hDevInfo);
   end;
@@ -242,19 +297,34 @@ end;
 function TWinUsbDevice.Write(const Buf; Count: Integer): Boolean;
 var
   n: ULONG;
+  ov: TOverlapped;
 begin
   Result := False;
   if not Opened then
     Exit;
+
+  FillChar(ov, SizeOf(ov), 0);
+  ov.hEvent := FEvent;
+  ResetEvent(FEvent);
+
   n := 0;
-  if WinUsb_WritePipe(FInterface, FPipeOut, @Buf, ULONG(Count), n, nil) then
-    Result := (Integer(n) = Count);
+  if WinUsb_WritePipe(FInterface, FPipeOut, @Buf, ULONG(Count), n, @ov) then
+    Result := (Integer(n) = Count)
+  else if GetLastError = ERROR_IO_PENDING then
+  begin
+    if WaitForSingleObject(FEvent, 1000) = WAIT_OBJECT_0 then
+    begin
+      if GetOverlappedResult(FDeviceHandle, @ov, n, False) then
+        Result := (Integer(n) = Count);
+    end;
+  end;
 end;
 
 function TWinUsbDevice.ReadAck(TimeoutMs: Integer): Boolean;
 var
   b: Byte;
   n: ULONG;
+  ov: TOverlapped;
   start: Cardinal;
 begin
   Result := False;
@@ -264,13 +334,23 @@ begin
   start := GetTickCount;
   while (GetTickCount - start) < Cardinal(TimeoutMs) do
   begin
+    FillChar(ov, SizeOf(ov), 0);
+    ov.hEvent := FEvent;
+    ResetEvent(FEvent);
+
     n := 0;
-    if WinUsb_ReadPipe(FInterface, FPipeIn, @b, 1, n, nil) then
+    if WinUsb_ReadPipe(FInterface, FPipeIn, @b, 1, n, @ov) then
     begin
-      if n = 1 then
+      if (n = 1) and (b = $A5) then
+        Exit(True);
+    end
+    else if GetLastError = ERROR_IO_PENDING then
+    begin
+      if WaitForSingleObject(FEvent, 100) = WAIT_OBJECT_0 then
       begin
-        if b = $A5 then
-          Exit(True);
+        if GetOverlappedResult(FDeviceHandle, @ov, n, False) then
+          if (n = 1) and (b = $A5) then
+            Exit(True);
       end;
     end;
   end;

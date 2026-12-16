@@ -125,7 +125,7 @@ begin
       usb := TWinUsbDevice.Create;
       if not usb.Open(FISH_WINUSB_INTERFACE_GUID) then
       begin
-        SetError('打开 WinUSB 设备失败（请确认设备在 USB 模式）');
+        SetError('打开 WinUSB 设备失败: ' + usb.LastError);
         Exit;
       end;
     end
