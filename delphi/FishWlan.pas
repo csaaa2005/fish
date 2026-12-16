@@ -94,7 +94,7 @@ var
   pifs: PWlanInterfaceInfoList;
   i, j, k: Integer;
   pAv: Pointer;
-  pav: PWlanAvailableNetworkList;
+  avList: PWlanAvailableNetworkList;
   raw: RawByteString;
   q: Integer;
   found: Boolean;
@@ -131,15 +131,15 @@ begin
           try
             if pAv <> nil then
             begin
-              pav := pAv;
-              for j := 0 to Integer(pav^.NumberOfItems) - 1 do
+              avList := pAv;
+              for j := 0 to Integer(avList^.NumberOfItems) - 1 do
               begin
-                if (pav^.Network[j].Ssid.Len = 0) or
-                   (pav^.Network[j].Ssid.Len > 32) then
+                if (avList^.Network[j].Ssid.Len = 0) or
+                   (avList^.Network[j].Ssid.Len > 32) then
                   Continue;
-                SetLength(raw, pav^.Network[j].Ssid.Len);
-                Move(pav^.Network[j].Ssid.Ssid[0], raw[1], Length(raw));
-                q := Integer(pav^.Network[j].SignalQuality);
+                SetLength(raw, avList^.Network[j].Ssid.Len);
+                Move(avList^.Network[j].Ssid.Ssid[0], raw[1], Length(raw));
+                q := Integer(avList^.Network[j].SignalQuality);
 
                 found := False;
                 for k := 0 to High(Aps) do
