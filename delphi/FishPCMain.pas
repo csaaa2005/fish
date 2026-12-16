@@ -22,6 +22,9 @@ type
   private
     FStream: TStreamThread;
     FFrame: TCaptureFrame;
+    FPicking: Boolean;
+    FPickButtonWasDown: Boolean;
+    FPickTimer: TTimer;
     FTray: TTrayIcon;
     FPM: TPopupMenu;
     FTimer: TTimer;
@@ -46,7 +49,14 @@ type
     procedure RefreshPorts;
     procedure ShowMain;
     procedure SetDoubleBufferedRec(Ctrl: TWinControl);
+    function ValidateStart: Boolean;
+    procedure CreateStream;
     procedure StartStream;
+    procedure PickTimer(Sender: TObject);
+    procedure FinishPick;
+    procedure CancelPick;
+    procedure SaveCapturePos;
+    procedure LoadCapturePos;
     procedure StopStream;
 
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
@@ -195,7 +205,14 @@ begin
   FFrame.Top := 80;
   FFrame.OnMoved := FrameMoved;
   FFrame.Show;
+  LoadCapturePos;      // 恢复上次保存的抓取位置
   FrameMoved(nil);
+
+  { 取位置用的定时器：让红框跟着鼠标走、检测左键点击 }
+  FPickTimer := TTimer.Create(Self);
+  FPickTimer.Interval := 15;
+  FPickTimer.Enabled := False;
+  FPickTimer.OnTimer := PickTimer;
 
   FTimer := TTimer.Create(Self);
   FTimer.Interval := 300;
@@ -447,25 +464,30 @@ begin
   SetForegroundWindow(Handle);
 end;
 
-procedure TFormMain.StartStream;
+function TFormMain.ValidateStart: Boolean;
 var
-  port: string;
   res, q: Integer;
   useWinUsb: Boolean;
 begin
+  Result := False;
   if FStream <> nil then
     Exit;
 
   useWinUsb := (FcbConn.ItemIndex <> 1);
 
-  port := Trim(FcbPort.Text);
-  if (not useWinUsb) and (port = '') then
+  if (not useWinUsb) and (Trim(FcbPort.Text) = '') then
   begin
     ShowMessage('请先选择串口（点“刷新”）');
     Exit;
   end;
 
   res := StrToIntDef(FcbRes.Text, 120);
+  if (res <> 60) and (res <> 120) and (res <> 240) then
+  begin
+    ShowMessage('分辨率应为 60 / 120 / 240');
+    Exit;
+  end;
+
   q := StrToIntDef(Trim(FedQuality.Text), 70);
   if (q < 10) or (q > 100) then
   begin
@@ -473,12 +495,152 @@ begin
     Exit;
   end;
 
+  Result := True;
+end;
+
+procedure TFormMain.CreateStream;
+var
+  port: string;
+  res, q: Integer;
+  useWinUsb: Boolean;
+begin
+  useWinUsb := (FcbConn.ItemIndex <> 1);
+  port := Trim(FcbPort.Text);
+  res := StrToIntDef(FcbRes.Text, 120);
+  q := StrToIntDef(Trim(FedQuality.Text), 70);
+
   FStream := TStreamThread.Create(port, res, q, FrbFull.Checked, useWinUsb);
   FbtnStream.Caption := '停止截屏';
   FStatusBar.SimpleText := '开始截屏';
+end;
 
+procedure TFormMain.StartStream;
+begin
+  if not ValidateStart then
+    Exit;
+
+  if FrbRegion.Checked then
+  begin
+    { 区域模式：进入"红框跟着鼠标"取位置状态，左键点击确认 }
+    FPicking := True;
+    FPickButtonWasDown := False;
+    FFrame.Visible := True;
+    FFrame.BringToFront;
+    Screen.Cursor := crCross;
+    FPickTimer.Enabled := True;
+    FStatusBar.SimpleText := '移动鼠标，让红框右下角对准目标，点击左键确认';
+    if FchkHide.Checked then
+      Hide;
+    Exit;
+  end;
+
+  CreateStream;
   if FchkHide.Checked then
     Hide;
+end;
+
+procedure TFormMain.PickTimer(Sender: TObject);
+var
+  pt: TPoint;
+begin
+  if (not FPicking) or (FFrame = nil) then
+    Exit;
+
+  GetCursorPos(pt);
+  { 让鼠标正处于红框的右下角 }
+  FFrame.Left := pt.X - FFrame.Width;
+  FFrame.Top := pt.Y - FFrame.Height;
+
+  { 按一下再松开 = 确定位置 }
+  if FPickButtonWasDown then
+  begin
+    if GetAsyncKeyState(VK_LBUTTON) >= 0 then
+    begin
+      FPickButtonWasDown := False;
+      FinishPick;
+    end;
+  end
+  else if GetAsyncKeyState(VK_LBUTTON) < 0 then
+    FPickButtonWasDown := True;
+end;
+
+procedure TFormMain.FinishPick;
+begin
+  FPicking := False;
+  FPickTimer.Enabled := False;
+  Screen.Cursor := crDefault;
+
+  if FFrame <> nil then
+  begin
+    GCaptureX := FFrame.CaptureRect.Left;
+    GCaptureY := FFrame.CaptureRect.Top;
+    FFrame.Visible := False;   // 红框消失
+  end;
+
+  SaveCapturePos;
+  CreateStream;
+  if FchkHide.Checked then
+    Hide;
+end;
+
+procedure TFormMain.CancelPick;
+begin
+  FPicking := False;
+  FPickTimer.Enabled := False;
+  Screen.Cursor := crDefault;
+  if FFrame <> nil then
+    FFrame.Visible := FrbRegion.Checked;
+end;
+
+procedure TFormMain.SaveCapturePos;
+var
+  reg: TRegistry;
+begin
+  reg := TRegistry.Create(KEY_WRITE);
+  try
+    reg.RootKey := HKEY_CURRENT_USER;
+    if reg.OpenKey('Software\Fish\FishPC', True) then
+    begin
+      reg.WriteInteger('CaptureX', GCaptureX);
+      reg.WriteInteger('CaptureY', GCaptureY);
+      reg.CloseKey;
+    end;
+  finally
+    reg.Free;
+  end;
+end;
+
+procedure TFormMain.LoadCapturePos;
+var
+  reg: TRegistry;
+  x, y: Integer;
+begin
+  try
+    reg := TRegistry.Create(KEY_READ);
+    try
+      reg.RootKey := HKEY_CURRENT_USER;
+      if reg.OpenKeyReadOnly('Software\Fish\FishPC') then
+      begin
+        if reg.ValueExists('CaptureX') and reg.ValueExists('CaptureY') then
+        begin
+          x := reg.ReadInteger('CaptureX');
+          y := reg.ReadInteger('CaptureY');
+          GCaptureX := x;
+          GCaptureY := y;
+          if FFrame <> nil then
+          begin
+            FFrame.Left := x - CAPTURE_BORDER;
+            FFrame.Top := y - CAPTURE_BORDER;
+          end;
+        end;
+        reg.CloseKey;
+      end;
+    finally
+      reg.Free;
+    end;
+  except
+    // 读取失败就用默认位置
+  end;
 end;
 
 procedure TFormMain.ConnChange(Sender: TObject);
@@ -489,8 +651,14 @@ end;
 
 procedure TFormMain.ModeChange(Sender: TObject);
 begin
-  if FFrame <> nil then
-    FFrame.Visible := FrbRegion.Checked;
+  if FFrame = nil then
+    Exit;
+  if FPicking then
+  begin
+    CancelPick;
+    Exit;
+  end;
+  FFrame.Visible := FrbRegion.Checked;
 end;
 
 procedure TFormMain.FrameMoved(Sender: TObject);
@@ -510,6 +678,9 @@ begin
     FreeAndNil(FStream);
   end;
   FbtnStream.Caption := '开始截屏';
+  { 停止后把红框放回当前抓取位置（区域模式） }
+  if (FFrame <> nil) and (not FPicking) then
+    FFrame.Visible := FrbRegion.Checked;
 end;
 
 procedure TFormMain.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
