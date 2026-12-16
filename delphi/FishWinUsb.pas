@@ -314,7 +314,7 @@ begin
   begin
     if WaitForSingleObject(FEvent, 1000) = WAIT_OBJECT_0 then
     begin
-      if GetOverlappedResult(FDeviceHandle, @ov, n, False) then
+      if GetOverlappedResult(FDeviceHandle, @ov, @n, False) then
         Result := (Integer(n) = Count);
     end;
   end;
@@ -348,7 +348,7 @@ begin
     begin
       if WaitForSingleObject(FEvent, 100) = WAIT_OBJECT_0 then
       begin
-        if GetOverlappedResult(FDeviceHandle, @ov, n, False) then
+        if GetOverlappedResult(FDeviceHandle, @ov, @n, False) then
           if (n = 1) and (b = $A5) then
             Exit(True);
       end;
