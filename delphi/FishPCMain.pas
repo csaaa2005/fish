@@ -34,6 +34,7 @@ type
     FcbRes: TComboBox;
     FedQuality: TEdit;
     FbtnStream: TButton;
+    FchkHide: TCheckBox;
     FlblStatus: TLabel;
     FlblVersion: TLabel;
     FbtnUpdate: TButton;
@@ -43,6 +44,7 @@ type
     procedure InitTray;
     procedure RefreshPorts;
     procedure ShowMain;
+    procedure SetDoubleBufferedRec(Ctrl: TWinControl);
     procedure StartStream;
     procedure StopStream;
 
@@ -308,6 +310,14 @@ begin
   FlblStatus.Left := 130;
   FlblStatus.Top := 102;
 
+  FchkHide := TCheckBox.Create(Self);
+  FchkHide.Parent := gb;
+  FchkHide.Caption := '开始截屏后最小化到托盘';
+  FchkHide.Left := 270;
+  FchkHide.Top := 96;
+  FchkHide.Width := 155;
+  FchkHide.Checked := True;
+
   gb := TGroupBox.Create(Self);
   gb.Parent := Self;
   gb.Caption := '版本';
@@ -334,10 +344,22 @@ begin
   FStatusBar.Parent := Self;
   FStatusBar.SimpleText := '就绪';
 
+  SetDoubleBufferedRec(Self);
+
   ConnChange(nil);
 
   ClientWidth := 456;
   ClientHeight := 340;
+end;
+
+procedure TFormMain.SetDoubleBufferedRec(Ctrl: TWinControl);
+var
+  i: Integer;
+begin
+  Ctrl.DoubleBuffered := True;
+  for i := 0 to Ctrl.ControlCount - 1 do
+    if Ctrl.Controls[i] is TWinControl then
+      SetDoubleBufferedRec(TWinControl(Ctrl.Controls[i]));
 end;
 
 procedure TFormMain.InitTray;
@@ -441,6 +463,9 @@ begin
   FStream := TStreamThread.Create(port, res, q, FrbFull.Checked, useWinUsb);
   FbtnStream.Caption := '停止截屏';
   FStatusBar.SimpleText := '开始截屏';
+
+  if FchkHide.Checked then
+    Hide;
 end;
 
 procedure TFormMain.ConnChange(Sender: TObject);
