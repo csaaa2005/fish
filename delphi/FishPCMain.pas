@@ -1500,7 +1500,9 @@ var
   lines: TStringList;
   i, p: Integer;
   ln: string;
+  errText: string;
 begin
+  errText := '';
   if FStream <> nil then
   begin
     ShowMessage(T('请先停止截屏再扫描 WiFi', 'Stop streaming before scanning WiFi'));
@@ -1531,6 +1533,11 @@ begin
       ln := Trim(lines[i]);
       if (ln = '') or (ln = 'FISHAP') or (ln = '#END') then
         Continue;
+      if Copy(ln, 1, 4) = 'ERR=' then
+      begin
+        errText := ln;
+        Continue;
+      end;
       p := LastDelimiter('|', ln);
       if p > 0 then
         FcbWifiSsid.Items.Add(Copy(ln, 1, p - 1))
@@ -1542,7 +1549,12 @@ begin
   end;
 
   if FcbWifiSsid.Items.Count = 0 then
-    ShowMessage(T('没有扫描到 WiFi', 'No WiFi networks found'))
+  begin
+    if errText <> '' then
+      ShowMessage(T('设备扫描失败: ', 'Device scan failed: ') + errText)
+    else
+      ShowMessage(T('没有扫描到 WiFi', 'No WiFi networks found'));
+  end
   else
     FcbWifiSsid.ItemIndex := 0;
 end;
