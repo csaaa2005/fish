@@ -1422,6 +1422,18 @@ begin
                   Break;
               end;
             end;
+            { 把 #END 之后的 '\n' 和设备 ACK(0xA5) 读掉，
+              否则残留字节会让下一次响应错位（第一行变成 ??FISHAP） }
+            if RawContains(Resp, '#END') then
+            begin
+              started := GetTickCount;
+              while (GetTickCount - started) < 1000 do
+              begin
+                if usb.ReadByte(bb, 100) then
+                  if bb = $A5 then
+                    Break;
+              end;
+            end;
           end
           else
             usb.ReadAck(500);
@@ -1458,6 +1470,16 @@ begin
                 AppendByte(bb);
                 if RawContains(Resp, '#END') then
                   Break;
+              end;
+            end;
+            if RawContains(Resp, '#END') then
+            begin
+              started := GetTickCount;
+              while (GetTickCount - started) < 1000 do
+              begin
+                if sp.ReadByte(bb, 100) then
+                  if bb = $A5 then
+                    Break;
               end;
             end;
           end
@@ -1527,7 +1549,7 @@ var
       rawLine := Copy(rawLine, 1, Length(rawLine) - 1);
 
     decLine := Trim(DecodeSsidText(rawLine));
-    if (decLine = '') or (decLine = 'FISHAP') or (decLine = '#END') then
+    if (decLine = '') or (decLine = '#END') or (Pos('FISHAP', decLine) > 0) then
       Exit;
     if Copy(decLine, 1, 4) = 'ERR=' then
     begin
