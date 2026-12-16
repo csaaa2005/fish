@@ -28,6 +28,12 @@ type
   private
     FStream: TStreamThread;
     FFrame: TCaptureFrame;
+    { 上次截屏状态（"按上次保存截屏"用） }
+    FHasLast: Boolean;
+    FLastMode: Integer;
+    FLastRect: TRect;
+    FLastClass: string;
+    FLastTitle: string;
     FPicking: Boolean;
     FPickKind: Integer;
     FPickTarget: HWND;
@@ -65,6 +71,8 @@ type
     procedure FinishPick;
     procedure CancelPick;
     procedure SaveCapturePos;
+    procedure SaveLastState(AMode: Integer; const R: TRect;
+      const AClass, ATitle: string);
     procedure LoadCapturePos;
     procedure StopStream;
 
@@ -562,6 +570,8 @@ begin
 end;
 
 procedure TFormMain.StartStream;
+var
+  h: HWND;
 begin
   if not ValidateStart then
     Exit;
@@ -569,7 +579,23 @@ begin
   case FcbMode.ItemIndex of
     CAPMODE_LAST:
       begin
-        if GHasCapturePos then
+        if FHasLast then
+        begin
+          { 不再显示选取框，直接用上次的模式和区域 }
+          GCaptureHwnd := 0;
+          if (FLastMode = CAPMODE_WINDOW) and (FLastClass <> '') and
+            (FLastTitle <> '') then
+          begin
+            h := FindWindow(PChar(FLastClass), PChar(FLastTitle));
+            if (h <> 0) and IsWindowVisible(h) then
+              GCaptureHwnd := h;   // 上次那个窗口还在 → 继续跟随它
+          end;
+          GCaptureRect := FLastRect;
+          CreateStream;
+          if FchkHide.Checked then
+            Hide;
+        end
+        else if GHasCapturePos then
         begin
           GCaptureHwnd := 0;
           GCaptureRect := Rect(GCaptureX, GCaptureY,
@@ -579,7 +605,7 @@ begin
             Hide;
         end
         else
-          StartPick(CAPMODE_REGION);   // 还没保存过位置 → 先让鼠标选一次
+          StartPick(CAPMODE_REGION);   // 还没保存过 → 先让鼠标选一次
       end;
     CAPMODE_REGION:
       StartPick(CAPMODE_REGION);
@@ -674,6 +700,10 @@ begin
 end;
 
 procedure TFormMain.FinishPick;
+var
+  buf: array[0..255] of Char;
+  cls, title: string;
+  cr: TRect;
 begin
   FPicking := False;
   FPickTimer.Enabled := False;
@@ -689,16 +719,33 @@ begin
           GCaptureX + CAPTURE_SIZE, GCaptureY + CAPTURE_SIZE);
         GHasCapturePos := True;
         SaveCapturePos;
+        SaveLastState(CAPMODE_REGION, GCaptureRect, '', '');
       end;
     CAPMODE_WINDOW:
       begin
         GCaptureHwnd := FPickTarget;
         GCaptureRect := FFrame.CaptureRect;   // 先填窗口矩形；之后按客户区实时取
+        cls := '';
+        title := '';
+        if (FPickTarget <> 0) and IsWindow(FPickTarget) then
+        begin
+          GetClassName(FPickTarget, buf, SizeOf(buf) div SizeOf(buf[0]));
+          cls := buf;
+          GetWindowText(FPickTarget, buf, SizeOf(buf) div SizeOf(buf[0]));
+          title := buf;
+          if GetClientRect(FPickTarget, cr) and (cr.Right > 0) and (cr.Bottom > 0) then
+          begin
+            MapWindowPoints(FPickTarget, 0, cr, 2);
+            GCaptureRect := cr;   // 保存客户区（"按上次保存"用）
+          end;
+        end;
+        SaveLastState(CAPMODE_WINDOW, GCaptureRect, cls, title);
       end;
     CAPMODE_SCREEN:
       begin
         GCaptureHwnd := 0;
         GCaptureRect := FFrame.CaptureRect;
+        SaveLastState(CAPMODE_SCREEN, GCaptureRect, '', '');
       end;
   end;
 
@@ -739,6 +786,36 @@ begin
   end;
 end;
 
+procedure TFormMain.SaveLastState(AMode: Integer; const R: TRect;
+  const AClass, ATitle: string);
+var
+  reg: TRegistry;
+begin
+  FLastMode := AMode;
+  FLastRect := R;
+  FLastClass := AClass;
+  FLastTitle := ATitle;
+  FHasLast := True;
+
+  reg := TRegistry.Create(KEY_WRITE);
+  try
+    reg.RootKey := HKEY_CURRENT_USER;
+    if reg.OpenKey('Software\Fish\FishPC', True) then
+    begin
+      reg.WriteInteger('LastMode', AMode);
+      reg.WriteInteger('LastLeft', R.Left);
+      reg.WriteInteger('LastTop', R.Top);
+      reg.WriteInteger('LastRight', R.Right);
+      reg.WriteInteger('LastBottom', R.Bottom);
+      reg.WriteString('LastClass', AClass);
+      reg.WriteString('LastTitle', ATitle);
+      reg.CloseKey;
+    end;
+  finally
+    reg.Free;
+  end;
+end;
+
 procedure TFormMain.LoadCapturePos;
 var
   reg: TRegistry;
@@ -765,6 +842,20 @@ begin
             FFrame.Top := y - CAPTURE_BORDER;
           end;
         end;
+
+        if reg.ValueExists('LastMode') then
+        begin
+          FLastMode := reg.ReadInteger('LastMode');
+          FLastRect.Left := reg.ReadInteger('LastLeft');
+          FLastRect.Top := reg.ReadInteger('LastTop');
+          FLastRect.Right := reg.ReadInteger('LastRight');
+          FLastRect.Bottom := reg.ReadInteger('LastBottom');
+          FLastClass := reg.ReadString('LastClass');
+          FLastTitle := reg.ReadString('LastTitle');
+          FHasLast := (FLastRect.Right > FLastRect.Left) and
+            (FLastRect.Bottom > FLastRect.Top);
+        end;
+
         reg.CloseKey;
       end;
     finally
