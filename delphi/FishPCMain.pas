@@ -39,6 +39,8 @@ type
     FPickTarget: HWND;
     FPickButtonWasDown: Boolean;
     FPickTimer: TTimer;
+    FEscTimer: TTimer;
+    FEscWasDown: Boolean;
     FTray: TTrayIcon;
     FPM: TPopupMenu;
     FTimer: TTimer;
@@ -68,6 +70,7 @@ type
     procedure StartStream;
     procedure StartPick(AKind: Integer);
     procedure PickTimer(Sender: TObject);
+    procedure EscTimer(Sender: TObject);
     procedure FinishPick;
     procedure CancelPick;
     procedure SaveCapturePos;
@@ -229,6 +232,12 @@ begin
   FPickTimer.Interval := 15;
   FPickTimer.Enabled := False;
   FPickTimer.OnTimer := PickTimer;
+
+  { Esc：取位置 / 截屏中随时按 Esc → 停止并显示主界面 }
+  FEscTimer := TTimer.Create(Self);
+  FEscTimer.Interval := 50;
+  FEscTimer.Enabled := True;
+  FEscTimer.OnTimer := EscTimer;
 
   FTimer := TTimer.Create(Self);
   FTimer.Interval := 300;
@@ -706,6 +715,31 @@ begin
   end
   else if GetAsyncKeyState(VK_LBUTTON) < 0 then
     FPickButtonWasDown := True;
+end;
+
+procedure TFormMain.EscTimer(Sender: TObject);
+begin
+  if GetAsyncKeyState(VK_ESCAPE) < 0 then
+  begin
+    if FEscWasDown then
+      Exit;
+    FEscWasDown := True;
+
+    if FPicking then
+    begin
+      // 正在鼠标选位置/窗口/屏幕 → 取消
+      CancelPick;
+      ShowMain;
+    end
+    else if FStream <> nil then
+    begin
+      // 正在截屏 → 停止
+      StopStream;
+      ShowMain;
+    end;
+  end
+  else
+    FEscWasDown := False;
 end;
 
 procedure TFormMain.FinishPick;
