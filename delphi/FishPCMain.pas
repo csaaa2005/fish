@@ -1513,9 +1513,50 @@ var
   resp: RawByteString;
   ok: Boolean;
   errText: string;
-  rawLine, rawSsid: RawByteString;
-  dec: string;
-  startPos, i, j, n, pipePos: Integer;
+  startPos, i, n: Integer;
+
+  procedure HandleLine(const rawLine0: RawByteString);
+  var
+    rawLine, rawSsid: RawByteString;
+    dec: string;
+    j, pipePos: Integer;
+  begin
+    rawLine := rawLine0;
+    if (Length(rawLine) > 0) and (rawLine[Length(rawLine)] = #13) then
+      rawLine := Copy(rawLine, 1, Length(rawLine) - 1);
+
+    dec := Trim(DecodeSsidText(rawLine));
+    if (dec = '') or (dec = 'FISHAP') or (dec = '#END') then
+      Exit;
+    if Copy(dec, 1, 4) = 'ERR=' then
+    begin
+      errText := dec;
+      Exit;
+    end;
+
+    // 最后一个 '|' 前面是 SSID
+    pipePos := 0;
+    j := Length(rawLine);
+    while j >= 1 do
+    begin
+      if rawLine[j] = '|' then
+      begin
+        pipePos := j;
+        Break;
+      end;
+      Dec(j);
+    end;
+
+    if pipePos > 0 then
+      rawSsid := Copy(rawLine, 1, pipePos - 1)
+    else
+      rawSsid := rawLine;
+
+    FcbWifiSsid.Items.Add(Trim(DecodeSsidText(rawSsid)));
+    SetLength(FWifiRaw, Length(FWifiRaw) + 1);
+    FWifiRaw[High(FWifiRaw)] := rawSsid;
+  end;
+
 begin
   errText := '';
   if FStream <> nil then
@@ -1537,49 +1578,38 @@ begin
     Exit;
   end;
 
+  // 把原始响应存一份，方便排查
+  if Length(resp) > 0 then
+  begin
+    try
+      with TFileStream.Create(ExtractFilePath(ParamStr(0)) + 'lastscan.bin',
+        fmCreate) do
+      try
+        WriteBuffer(resp[1], Length(resp));
+      finally
+        Free;
+      end;
+    except
+    end;
+  end;
+
   FcbWifiSsid.Items.Clear;
   SetLength(FWifiRaw, 0);
 
   n := Length(resp);
   startPos := 1;
-  for i := 1 to n + 1 do
+  i := 1;
+  while i <= n do
   begin
-    if (i > n) or (resp[i] = #10) then
+    if resp[i] = #10 then
     begin
-      rawLine := Copy(resp, startPos, i - startPos);
+      HandleLine(Copy(resp, startPos, i - startPos));
       startPos := i + 1;
-
-      if (Length(rawLine) > 0) and (rawLine[Length(rawLine)] = #13) then
-        rawLine := Copy(rawLine, 1, Length(rawLine) - 1);
-
-      dec := Trim(DecodeSsidText(rawLine));
-      if (dec = '') or (dec = 'FISHAP') or (dec = '#END') then
-        Continue;
-      if Copy(dec, 1, 4) = 'ERR=' then
-      begin
-        errText := dec;
-        Continue;
-      end;
-
-      // 最后一个 '|' 前面是 SSID
-      pipePos := 0;
-      for j := Length(rawLine) downto 1 do
-        if rawLine[j] = '|' then
-        begin
-          pipePos := j;
-          Break;
-        end;
-
-      if pipePos > 0 then
-        rawSsid := Copy(rawLine, 1, pipePos - 1)
-      else
-        rawSsid := rawLine;
-
-      FcbWifiSsid.Items.Add(Trim(DecodeSsidText(rawSsid)));
-      SetLength(FWifiRaw, Length(FWifiRaw) + 1);
-      FWifiRaw[High(FWifiRaw)] := rawSsid;
     end;
+    Inc(i);
   end;
+  if startPos <= n then
+    HandleLine(Copy(resp, startPos, n - startPos + 1));
 
   if FcbWifiSsid.Items.Count = 0 then
   begin
