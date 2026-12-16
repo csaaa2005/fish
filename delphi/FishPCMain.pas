@@ -7,7 +7,7 @@ uses
   System.SysUtils, System.Types, System.Classes, System.StrUtils, System.Win.Registry,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
-  FishStream, FishFrame;
+  FishStream, FishFrame, FishCapture;
 
 const
   APP_TITLE = 'Fish 副屏';
@@ -46,6 +46,7 @@ type
     FedQuality: TEdit;
     FbtnStream: TButton;
     FchkHide: TCheckBox;
+    FchkStretch: TCheckBox;
     FlblStatus: TLabel;
     FlblVersion: TLabel;
     FbtnUpdate: TButton;
@@ -72,6 +73,7 @@ type
     procedure FormDestroy(Sender: TObject);
     procedure TimerTimer(Sender: TObject);
     procedure ConnChange(Sender: TObject);
+    procedure StretchChange(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -351,6 +353,15 @@ begin
   FchkHide.Top := 96;
   FchkHide.Width := 155;
   FchkHide.Checked := True;
+
+  FchkStretch := TCheckBox.Create(Self);
+  FchkStretch.Parent := gb;
+  FchkStretch.Caption := '允许拉伸变形（填满 240×240，不保持比例）';
+  FchkStretch.Left := 16;
+  FchkStretch.Top := 122;
+  FchkStretch.Width := 300;
+  FchkStretch.Checked := False;
+  FchkStretch.OnClick := StretchChange;
 
   gb := TGroupBox.Create(Self);
   gb.Parent := Self;
@@ -768,6 +779,11 @@ procedure TFormMain.ConnChange(Sender: TObject);
 begin
   FcbPort.Enabled := (FcbConn.ItemIndex = 1);
   FbtnRefresh.Enabled := (FcbConn.ItemIndex = 1);
+end;
+
+procedure TFormMain.StretchChange(Sender: TObject);
+begin
+  GStretchImage := FchkStretch.Checked;
 end;
 
 procedure TFormMain.StopStream;

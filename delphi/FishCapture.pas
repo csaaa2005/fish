@@ -5,6 +5,10 @@ interface
 uses
   Winapi.Windows, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Imaging.jpeg;
 
+var
+  { 公共选项：True = 直接拉伸变形填满 Res×Res（不保持原比例）；False = 等比缩放 + 黑边 }
+  GStretchImage: Boolean = False;
+
 { 截取屏幕上的任意矩形 SrcRect，等比缩放到 Res×Res（黑边）并编码成 JPEG }
 function CaptureJpegRect(Res, Quality: Integer;
   const SrcRect: TRect): TMemoryStream;
@@ -53,25 +57,35 @@ begin
     dstBmp.SetSize(Res, Res);
     DstDC := dstBmp.Canvas.Handle;
 
-    // 黑底 + 等比缩放居中
-    SetRect(r, 0, 0, Res, Res);
-    FillRect(DstDC, r, GetStockObject(BLACK_BRUSH));
-
-    dw := Res;
-    dh := MulDiv(H, Res, W);
-    if dh > Res then
+    if GStretchImage then
     begin
-      dh := Res;
-      dw := MulDiv(W, Res, H);
-    end;
-    if dw < 1 then dw := 1;
-    if dh < 1 then dh := 1;
-    ox := (Res - dw) div 2;
-    oy := (Res - dh) div 2;
+      // 公共选项：直接拉伸变形，填满 Res×Res（不保持比例）
+      SetStretchBltMode(DstDC, HALFTONE);
+      SetBrushOrgEx(DstDC, 0, 0, nil);
+      StretchBlt(DstDC, 0, 0, Res, Res, srcBmp.Canvas.Handle, 0, 0, W, H, SRCCOPY);
+    end
+    else
+    begin
+      // 黑底 + 等比缩放居中
+      SetRect(r, 0, 0, Res, Res);
+      FillRect(DstDC, r, GetStockObject(BLACK_BRUSH));
 
-    SetStretchBltMode(DstDC, HALFTONE);
-    SetBrushOrgEx(DstDC, 0, 0, nil);
-    StretchBlt(DstDC, ox, oy, dw, dh, srcBmp.Canvas.Handle, 0, 0, W, H, SRCCOPY);
+      dw := Res;
+      dh := MulDiv(H, Res, W);
+      if dh > Res then
+      begin
+        dh := Res;
+        dw := MulDiv(W, Res, H);
+      end;
+      if dw < 1 then dw := 1;
+      if dh < 1 then dh := 1;
+      ox := (Res - dw) div 2;
+      oy := (Res - dh) div 2;
+
+      SetStretchBltMode(DstDC, HALFTONE);
+      SetBrushOrgEx(DstDC, 0, 0, nil);
+      StretchBlt(DstDC, ox, oy, dw, dh, srcBmp.Canvas.Handle, 0, 0, W, H, SRCCOPY);
+    end;
 
     jpg.Assign(dstBmp);
     jpg.CompressionQuality := Quality;
