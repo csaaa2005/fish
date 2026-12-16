@@ -1518,19 +1518,19 @@ var
   procedure HandleLine(const rawLine0: RawByteString);
   var
     rawLine, rawSsid: RawByteString;
-    dec: string;
+    decLine: string;
     j, pipePos: Integer;
   begin
     rawLine := rawLine0;
     if (Length(rawLine) > 0) and (rawLine[Length(rawLine)] = #13) then
       rawLine := Copy(rawLine, 1, Length(rawLine) - 1);
 
-    dec := Trim(DecodeSsidText(rawLine));
-    if (dec = '') or (dec = 'FISHAP') or (dec = '#END') then
+    decLine := Trim(DecodeSsidText(rawLine));
+    if (decLine = '') or (decLine = 'FISHAP') or (decLine = '#END') then
       Exit;
-    if Copy(dec, 1, 4) = 'ERR=' then
+    if Copy(decLine, 1, 4) = 'ERR=' then
     begin
-      errText := dec;
+      errText := decLine;
       Exit;
     end;
 
