@@ -8,7 +8,7 @@ uses
   System.IniFiles,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
-  FishStream, FishFrame, FishCapture, FishLang;
+  FishStream, FishFrame, FishCapture, FishLang, FishSerial, FishWinUsb;
 
 const
   APP_TITLE = 'Fish 副屏';
@@ -60,6 +60,9 @@ type
     FlblVersion: TLabel;
     FbtnUpdate: TButton;
     FStatusBar: TStatusBar;
+    FEdWifiSsid: TEdit;
+    FEdWifiPass: TEdit;
+    FbtnWifi: TButton;
 
     procedure BuildUI;
     procedure InitTray;
@@ -94,6 +97,7 @@ type
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
+    procedure BtnWifiClick(Sender: TObject);
     procedure MenuShowClick(Sender: TObject);
     procedure MenuToggleClick(Sender: TObject);
     procedure MenuExitClick(Sender: TObject);
@@ -417,6 +421,47 @@ begin
   FbtnUpdate.Width := 140;
   FbtnUpdate.OnClick := BtnUpdateClick;
 
+  gb := TGroupBox.Create(Self);
+  gb.Parent := Self;
+  gb.Caption := T('WiFi（通过 USB 下发，设备保存后自动连接）', 'WiFi (send over USB, device saves and connects)');
+  gb.Left := 12;
+  gb.Top := 306;
+  gb.Width := 430;
+  gb.Height := 70;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := 'SSID';
+  lbl.Left := 16;
+  lbl.Top := 26;
+
+  FEdWifiSsid := TEdit.Create(Self);
+  FEdWifiSsid.Parent := gb;
+  FEdWifiSsid.Left := 60;
+  FEdWifiSsid.Top := 22;
+  FEdWifiSsid.Width := 130;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := T('密码', 'Password');
+  lbl.Left := 196;
+  lbl.Top := 26;
+
+  FEdWifiPass := TEdit.Create(Self);
+  FEdWifiPass.Parent := gb;
+  FEdWifiPass.Left := 268;
+  FEdWifiPass.Top := 22;
+  FEdWifiPass.Width := 100;
+  FEdWifiPass.PasswordChar := '*';
+
+  FbtnWifi := TButton.Create(Self);
+  FbtnWifi.Parent := gb;
+  FbtnWifi.Caption := T('发送', 'Send');
+  FbtnWifi.Left := 376;
+  FbtnWifi.Top := 20;
+  FbtnWifi.Width := 44;
+  FbtnWifi.OnClick := BtnWifiClick;
+
   FStatusBar := TStatusBar.Create(Self);
   FStatusBar.Parent := Self;
   FStatusBar.SimpleText := T('就绪', 'Ready');
@@ -426,7 +471,7 @@ begin
   ConnChange(nil);
 
   ClientWidth := 456;
-  ClientHeight := 340;
+  ClientHeight := 400;
 end;
 
 procedure TFormMain.SetDoubleBufferedRec(Ctrl: TWinControl);
@@ -1238,6 +1283,104 @@ begin
   end
   else
     ShowMessage(T('当前已是最新版本 v', 'Already up to date, v') + APP_VERSION);
+end;
+
+procedure TFormMain.BtnWifiClick(Sender: TObject);
+var
+  payload: string;
+  b: RawByteString;
+  h: array[0..17] of Byte;
+  pkt: TMemoryStream;
+  i: Integer;
+  v: Cardinal;
+  ok: Boolean;
+  port: string;
+  usb: TWinUsbDevice;
+  sp: TSerialPort;
+begin
+  if FStream <> nil then
+  begin
+    ShowMessage(T('请先停止截屏再发送 WiFi 配置', 'Stop streaming before sending WiFi config'));
+    Exit;
+  end;
+  if Trim(FEdWifiSsid.Text) = '' then
+  begin
+    ShowMessage(T('请填写 WiFi 名称（SSID）', 'Enter the WiFi SSID'));
+    Exit;
+  end;
+
+  // 配置帧 payload：文本 SSID=xxx\nPASS=yyy（协议 type=3）
+  payload := 'SSID=' + Trim(FEdWifiSsid.Text) + #10 +
+             'PASS=' + Trim(FEdWifiPass.Text);
+  b := AnsiString(payload);
+
+  FillChar(h, SizeOf(h), 0);
+  h[0] := Ord('F');
+  h[1] := Ord('I');
+  h[2] := Ord('S');
+  h[3] := Ord('H');
+  h[4] := 1;    // version
+  h[5] := 3;    // type = WiFi 配置
+  v := Cardinal(Length(b));
+  for i := 0 to 3 do
+    h[14 + i] := Byte((v shr (i * 8)) and $FF);
+
+  pkt := TMemoryStream.Create;
+  try
+    pkt.WriteBuffer(h, SizeOf(h));
+    if Length(b) > 0 then
+      pkt.WriteBuffer(b[1], Length(b));
+    pkt.Position := 0;
+
+    ok := False;
+    if FcbConn.ItemIndex <> 1 then
+    begin
+      usb := TWinUsbDevice.Create;
+      try
+        if not usb.Open(FISH_WINUSB_INTERFACE_GUID) then
+        begin
+          ShowMessage(T('打开 WinUSB 设备失败: ', 'Failed to open WinUSB device: ') +
+            usb.LastError);
+          Exit;
+        end;
+        ok := usb.Write(pkt.Memory^, pkt.Size);
+        if ok then
+          usb.ReadAck(500);
+      finally
+        usb.Free;
+      end;
+    end
+    else
+    begin
+      port := Trim(FcbPort.Text);
+      if port = '' then
+      begin
+        ShowMessage(T('请先选择串口', 'Select a serial port first'));
+        Exit;
+      end;
+      sp := TSerialPort.Create;
+      try
+        if not sp.Open(port) then
+        begin
+          ShowMessage(T('打开串口失败: ', 'Failed to open serial port: ') + port);
+          Exit;
+        end;
+        ok := sp.Write(pkt.Memory^, pkt.Size);
+        if ok then
+          sp.ReadAck(500);
+      finally
+        sp.Free;
+      end;
+    end;
+
+    if ok then
+      ShowMessage(T('WiFi 配置已发送（设备会保存并连接）',
+        'WiFi config sent (device will save and connect)'))
+    else
+      ShowMessage(T('发送失败', 'Send failed'));
+  finally
+    pkt.Free;
+  end;
 end;
 
 end.

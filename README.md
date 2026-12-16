@@ -40,6 +40,8 @@
   - **USB (WinUSB)**：设备直接上电（USB 模式）时使用，无 COM 口，
     按 DeviceInterfaceGUID `5A3B2C1D-4E6F-4A7B-8C9D-0E1F2A3B4C5D` 枚举（VID `303A` / PID `8001`）
   - **串口 (COM)**：设备按住 SET 上电（调试模式，USB Serial/JTAG）时使用，串口从注册表枚举
+- **WiFi 配网（USB 下发）**：窗口底部「WiFi」组填 SSID / 密码 →「发送」→ 发一个 `type=3` 配置帧，
+  设备保存到 NVS 并连接；发送前要先「停止截屏」（USB 设备此时才能被占用）
 
 ### 配置项（FishPC.ini，程序目录）
 
