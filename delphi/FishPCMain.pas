@@ -60,9 +60,10 @@ type
     FlblVersion: TLabel;
     FbtnUpdate: TButton;
     FStatusBar: TStatusBar;
-    FEdWifiSsid: TEdit;
+    FcbWifiSsid: TComboBox;
     FEdWifiPass: TEdit;
     FbtnWifi: TButton;
+    FbtnWifiScan: TButton;
 
     procedure BuildUI;
     procedure InitTray;
@@ -98,6 +99,9 @@ type
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
     procedure BtnWifiClick(Sender: TObject);
+    procedure BtnWifiScanClick(Sender: TObject);
+    function SendCfgAndRead(const Payload: string; WaitResponse: Boolean;
+      out Resp: string): Boolean;
     procedure MenuShowClick(Sender: TObject);
     procedure MenuToggleClick(Sender: TObject);
     procedure MenuExitClick(Sender: TObject);
@@ -432,34 +436,42 @@ begin
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
   lbl.Caption := 'SSID';
-  lbl.Left := 16;
+  lbl.Left := 12;
   lbl.Top := 26;
 
-  FEdWifiSsid := TEdit.Create(Self);
-  FEdWifiSsid.Parent := gb;
-  FEdWifiSsid.Left := 60;
-  FEdWifiSsid.Top := 22;
-  FEdWifiSsid.Width := 130;
+  FcbWifiSsid := TComboBox.Create(Self);
+  FcbWifiSsid.Parent := gb;
+  FcbWifiSsid.Left := 50;
+  FcbWifiSsid.Top := 22;
+  FcbWifiSsid.Width := 120;
+
+  FbtnWifiScan := TButton.Create(Self);
+  FbtnWifiScan.Parent := gb;
+  FbtnWifiScan.Caption := T('扫描', 'Scan');
+  FbtnWifiScan.Left := 176;
+  FbtnWifiScan.Top := 20;
+  FbtnWifiScan.Width := 48;
+  FbtnWifiScan.OnClick := BtnWifiScanClick;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
   lbl.Caption := T('密码', 'Password');
-  lbl.Left := 196;
+  lbl.Left := 230;
   lbl.Top := 26;
 
   FEdWifiPass := TEdit.Create(Self);
   FEdWifiPass.Parent := gb;
-  FEdWifiPass.Left := 268;
+  FEdWifiPass.Left := 280;
   FEdWifiPass.Top := 22;
-  FEdWifiPass.Width := 100;
+  FEdWifiPass.Width := 84;
   FEdWifiPass.PasswordChar := '*';
 
   FbtnWifi := TButton.Create(Self);
   FbtnWifi.Parent := gb;
   FbtnWifi.Caption := T('发送', 'Send');
-  FbtnWifi.Left := 376;
+  FbtnWifi.Left := 372;
   FbtnWifi.Top := 20;
-  FbtnWifi.Width := 44;
+  FbtnWifi.Width := 48;
   FbtnWifi.OnClick := BtnWifiClick;
 
   FStatusBar := TStatusBar.Create(Self);
@@ -1285,34 +1297,29 @@ begin
     ShowMessage(T('当前已是最新版本 v', 'Already up to date, v') + APP_VERSION);
 end;
 
-procedure TFormMain.BtnWifiClick(Sender: TObject);
+function TFormMain.SendCfgAndRead(const Payload: string; WaitResponse: Boolean;
+  out Resp: string): Boolean;
 var
-  payload: string;
   b: RawByteString;
   h: array[0..17] of Byte;
   pkt: TMemoryStream;
   i: Integer;
   v: Cardinal;
-  ok: Boolean;
   port: string;
   usb: TWinUsbDevice;
   sp: TSerialPort;
-begin
-  if FStream <> nil then
+  bb: Byte;
+  started: Cardinal;
+
+  procedure AppendByte(C: Byte);
   begin
-    ShowMessage(T('请先停止截屏再发送 WiFi 配置', 'Stop streaming before sending WiFi config'));
-    Exit;
-  end;
-  if Trim(FEdWifiSsid.Text) = '' then
-  begin
-    ShowMessage(T('请填写 WiFi 名称（SSID）', 'Enter the WiFi SSID'));
-    Exit;
+    Resp := Resp + AnsiChar(C);
   end;
 
-  // 配置帧 payload：文本 SSID=xxx\nPASS=yyy（协议 type=3）
-  payload := 'SSID=' + Trim(FEdWifiSsid.Text) + #10 +
-             'PASS=' + Trim(FEdWifiPass.Text);
-  b := AnsiString(payload);
+begin
+  Result := False;
+  Resp := '';
+  b := AnsiString(Payload);
 
   FillChar(h, SizeOf(h), 0);
   h[0] := Ord('F');
@@ -1320,7 +1327,7 @@ begin
   h[2] := Ord('S');
   h[3] := Ord('H');
   h[4] := 1;    // version
-  h[5] := 3;    // type = WiFi 配置
+  h[5] := 3;    // type = 配置帧
   v := Cardinal(Length(b));
   for i := 0 to 3 do
     h[14 + i] := Byte((v shr (i * 8)) and $FF);
@@ -1332,7 +1339,6 @@ begin
       pkt.WriteBuffer(b[1], Length(b));
     pkt.Position := 0;
 
-    ok := False;
     if FcbConn.ItemIndex <> 1 then
     begin
       usb := TWinUsbDevice.Create;
@@ -1343,9 +1349,25 @@ begin
             usb.LastError);
           Exit;
         end;
-        ok := usb.Write(pkt.Memory^, pkt.Size);
-        if ok then
-          usb.ReadAck(500);
+        Result := usb.Write(pkt.Memory^, pkt.Size);
+        if Result then
+        begin
+          if WaitResponse then
+          begin
+            started := GetTickCount;
+            while (GetTickCount - started) < 10000 do
+            begin
+              if usb.ReadByte(bb, 100) then
+              begin
+                AppendByte(bb);
+                if Pos('#END', Resp) > 0 then
+                  Break;
+              end;
+            end;
+          end
+          else
+            usb.ReadAck(500);
+        end;
       finally
         usb.Free;
       end;
@@ -1365,22 +1387,109 @@ begin
           ShowMessage(T('打开串口失败: ', 'Failed to open serial port: ') + port);
           Exit;
         end;
-        ok := sp.Write(pkt.Memory^, pkt.Size);
-        if ok then
-          sp.ReadAck(500);
+        Result := sp.Write(pkt.Memory^, pkt.Size);
+        if Result then
+        begin
+          if WaitResponse then
+          begin
+            started := GetTickCount;
+            while (GetTickCount - started) < 10000 do
+            begin
+              if sp.ReadByte(bb, 100) then
+              begin
+                AppendByte(bb);
+                if Pos('#END', Resp) > 0 then
+                  Break;
+              end;
+            end;
+          end
+          else
+            sp.ReadAck(500);
+        end;
       finally
         sp.Free;
       end;
     end;
-
-    if ok then
-      ShowMessage(T('WiFi 配置已发送（设备会保存并连接）',
-        'WiFi config sent (device will save and connect)'))
-    else
-      ShowMessage(T('发送失败', 'Send failed'));
   finally
     pkt.Free;
   end;
+end;
+
+procedure TFormMain.BtnWifiClick(Sender: TObject);
+var
+  resp: string;
+  ok: Boolean;
+begin
+  if FStream <> nil then
+  begin
+    ShowMessage(T('请先停止截屏再发送 WiFi 配置', 'Stop streaming before sending WiFi config'));
+    Exit;
+  end;
+  if Trim(FcbWifiSsid.Text) = '' then
+  begin
+    ShowMessage(T('请先点“扫描”选择 WiFi', 'Click Scan and pick a WiFi first'));
+    Exit;
+  end;
+
+  ok := SendCfgAndRead('SSID=' + Trim(FcbWifiSsid.Text) + #10 +
+                       'PASS=' + Trim(FEdWifiPass.Text), False, resp);
+  if ok then
+    ShowMessage(T('WiFi 配置已发送（设备会保存并连接）',
+      'WiFi config sent (device will save and connect)'))
+  else
+    ShowMessage(T('发送失败', 'Send failed'));
+end;
+
+procedure TFormMain.BtnWifiScanClick(Sender: TObject);
+var
+  resp: string;
+  ok: Boolean;
+  lines: TStringList;
+  i, p: Integer;
+  ln: string;
+begin
+  if FStream <> nil then
+  begin
+    ShowMessage(T('请先停止截屏再扫描 WiFi', 'Stop streaming before scanning WiFi'));
+    Exit;
+  end;
+
+  Screen.Cursor := crHourGlass;
+  try
+    ok := SendCfgAndRead('SCAN', True, resp);
+  finally
+    Screen.Cursor := crDefault;
+  end;
+
+  if not ok then
+  begin
+    ShowMessage(T('扫描失败', 'Scan failed'));
+    Exit;
+  end;
+
+  FcbWifiSsid.Items.Clear;
+  lines := TStringList.Create;
+  try
+    lines.Text := resp;
+    for i := 0 to lines.Count - 1 do
+    begin
+      ln := Trim(lines[i]);
+      if (ln = '') or (ln = 'FISHAP') or (ln = '#END') then
+        Continue;
+      p := LastDelimiter('|', ln);
+      if p > 0 then
+        FcbWifiSsid.Items.Add(Copy(ln, 1, p - 1))
+      else
+        FcbWifiSsid.Items.Add(ln);
+    end;
+  finally
+    lines.Free;
+  end;
+
+  if FcbWifiSsid.Items.Count = 0 then
+    ShowMessage(T('没有扫描到 WiFi', 'No WiFi networks found'))
+  else
+    FcbWifiSsid.ItemIndex := 0;
 end;
 
 end.

@@ -27,6 +27,7 @@ type
     function Opened: Boolean;
     function Write(const Buf; Count: Integer): Boolean;
     function ReadAck(TimeoutMs: Integer): Boolean;
+    function ReadByte(out Value: Byte; TimeoutMs: Integer): Boolean;
     property LastError: string read FLastError;
   end;
 
@@ -316,6 +317,42 @@ begin
     begin
       if GetOverlappedResult(FDeviceHandle, @ov, @n, False) then
         Result := (Integer(n) = Count);
+    end;
+  end;
+end;
+
+function TWinUsbDevice.ReadByte(out Value: Byte; TimeoutMs: Integer): Boolean;
+var
+  n: ULONG;
+  ov: TOverlapped;
+  start: Cardinal;
+begin
+  Result := False;
+  Value := 0;
+  if not Opened then
+    Exit;
+
+  start := GetTickCount;
+  while (GetTickCount - start) < Cardinal(TimeoutMs) do
+  begin
+    FillChar(ov, SizeOf(ov), 0);
+    ov.hEvent := FEvent;
+    ResetEvent(FEvent);
+
+    n := 0;
+    if WinUsb_ReadPipe(FInterface, FPipeIn, @Value, 1, n, @ov) then
+    begin
+      if n = 1 then
+        Exit(True);
+    end
+    else if GetLastError = ERROR_IO_PENDING then
+    begin
+      if WaitForSingleObject(FEvent, 100) = WAIT_OBJECT_0 then
+      begin
+        if GetOverlappedResult(FDeviceHandle, @ov, @n, False) then
+          if n = 1 then
+            Exit(True);
+      end;
     end;
   end;
 end;
