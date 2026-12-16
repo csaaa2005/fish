@@ -8,7 +8,7 @@ uses
   System.IniFiles,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
-  FishStream, FishFrame, FishCapture, FishLang, FishSerial, FishWinUsb;
+  FishStream, FishFrame, FishCapture, FishLang, FishSerial, FishWinUsb, FishWlan;
 
 const
   APP_TITLE = 'Fish 副屏';
@@ -1532,122 +1532,33 @@ end;
 
 procedure TFormMain.BtnWifiScanClick(Sender: TObject);
 var
-  resp: RawByteString;
-  ok: Boolean;
-  errText: string;
-  startPos, i, n: Integer;
-
-  procedure HandleLine(const rawLine0: RawByteString);
-  var
-    rawLine, rawSsid: RawByteString;
-    decLine: string;
-    j, pipePos: Integer;
-    rssiText: string;
-  begin
-    rawLine := rawLine0;
-    if (Length(rawLine) > 0) and (rawLine[Length(rawLine)] = #13) then
-      rawLine := Copy(rawLine, 1, Length(rawLine) - 1);
-
-    decLine := Trim(DecodeSsidText(rawLine));
-    if (decLine = '') or (decLine = '#END') or (Pos('FISHAP', decLine) > 0) then
-      Exit;
-    if Copy(decLine, 1, 4) = 'ERR=' then
-    begin
-      errText := decLine;
-      Exit;
-    end;
-
-    // 最后一个 '|' 前面是 SSID
-    pipePos := 0;
-    j := Length(rawLine);
-    while j >= 1 do
-    begin
-      if rawLine[j] = '|' then
-      begin
-        pipePos := j;
-        Break;
-      end;
-      Dec(j);
-    end;
-
-    if pipePos > 0 then
-    begin
-      rawSsid := Copy(rawLine, 1, pipePos - 1);
-      rssiText := ' (' + Trim(DecodeSsidText(Copy(rawLine, pipePos + 1,
-        Length(rawLine) - pipePos))) + ')';
-    end
-    else
-    begin
-      rawSsid := rawLine;
-      rssiText := '';
-    end;
-
-    FcbWifiSsid.Items.Add(Trim(DecodeSsidText(rawSsid)) + rssiText);
-    SetLength(FWifiRaw, Length(FWifiRaw) + 1);
-    FWifiRaw[High(FWifiRaw)] := rawSsid;
-  end;
-
+  aps: TWlanApArray;
+  i: Integer;
 begin
-  errText := '';
-  if FStream <> nil then
-  begin
-    ShowMessage(T('请先停止截屏再扫描 WiFi', 'Stop streaming before scanning WiFi'));
-    Exit;
-  end;
-
   Screen.Cursor := crHourGlass;
   try
-    ok := SendCfgAndRead('SCAN', True, resp);
+    if not WlanEnumSsids(aps) then
+    begin
+      ShowMessage(T('获取 Windows WiFi 列表失败', 'Failed to get WiFi list from Windows'));
+      Exit;
+    end;
   finally
     Screen.Cursor := crDefault;
-  end;
-
-  if not ok then
-  begin
-    ShowMessage(T('扫描失败', 'Scan failed'));
-    Exit;
-  end;
-
-  // 把原始响应存一份，方便排查
-  if Length(resp) > 0 then
-  begin
-    try
-      with TFileStream.Create(ExtractFilePath(ParamStr(0)) + 'lastscan.bin',
-        fmCreate) do
-      try
-        WriteBuffer(resp[1], Length(resp));
-      finally
-        Free;
-      end;
-    except
-    end;
   end;
 
   FcbWifiSsid.Items.Clear;
   SetLength(FWifiRaw, 0);
 
-  n := Length(resp);
-  startPos := 1;
-  i := 1;
-  while i <= n do
+  for i := 0 to High(aps) do
   begin
-    if resp[i] = #10 then
-    begin
-      HandleLine(Copy(resp, startPos, i - startPos));
-      startPos := i + 1;
-    end;
-    Inc(i);
+    FcbWifiSsid.Items.Add(Trim(DecodeSsidText(aps[i].SsidRaw)) +
+      ' (' + IntToStr(aps[i].Quality) + '%)');
+    SetLength(FWifiRaw, Length(FWifiRaw) + 1);
+    FWifiRaw[High(FWifiRaw)] := aps[i].SsidRaw;
   end;
-  if startPos <= n then
-    HandleLine(Copy(resp, startPos, n - startPos + 1));
 
   if FcbWifiSsid.Items.Count = 0 then
-  begin
-    if errText <> '' then
-      ShowMessage(T('设备扫描失败: ', 'Device scan failed: ') + errText)
-    else
-      ShowMessage(T('没有扫描到 WiFi', 'No WiFi networks found'));
-  end
+    ShowMessage(T('没有扫描到 WiFi', 'No WiFi networks found'))
   else
     FcbWifiSsid.ItemIndex := 0;
 end;
