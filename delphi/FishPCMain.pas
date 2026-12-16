@@ -193,7 +193,7 @@ begin
   FFrame := TCaptureFrame.Create(Self);
   FFrame.Left := 80;
   FFrame.Top := 80;
-  FFrame.OnMove := FrameMoved;
+  FFrame.OnMoved := FrameMoved;
   FFrame.Show;
   FrameMoved(nil);
 

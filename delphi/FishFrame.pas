@@ -3,8 +3,8 @@
 interface
 
 uses
-  Winapi.Windows, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls,
-  Vcl.Forms;
+  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics,
+  Vcl.Controls, Vcl.Forms;
 
 const
   { 抓取框边框粗细 }
@@ -19,9 +19,11 @@ type
     FDragging: Boolean;
     FDragX, FDragY: Integer;
     FWinX, FWinY: Integer;
+    FOnMoved: TNotifyEvent;
     procedure ApplyHollowRegion;
   protected
     procedure Paint; override;
+    procedure WMMove(var Message: TWMMove); message WM_MOVE;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState;
       X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -31,6 +33,8 @@ type
     constructor Create(AOwner: TComponent); override;
     { 抓取区域（屏幕坐标，不含边框） }
     function CaptureRect: TRect;
+    { 抓取框被移动时触发 }
+    property OnMoved: TNotifyEvent read FOnMoved write FOnMoved;
   end;
 
 implementation
@@ -79,6 +83,13 @@ begin
   Canvas.Pen.Color := clRed;
   Canvas.Pen.Width := 2;
   Canvas.Rectangle(0, 0, ClientWidth, ClientHeight);
+end;
+
+procedure TCaptureFrame.WMMove(var Message: TWMMove);
+begin
+  inherited;
+  if Assigned(FOnMoved) then
+    FOnMoved(Self);
 end;
 
 procedure TCaptureFrame.MouseDown(Button: TMouseButton; Shift: TShiftState;
