@@ -26,6 +26,7 @@ type
     FTimer: TTimer;
     FExiting: Boolean;
 
+    FcbConn: TComboBox;
     FcbPort: TComboBox;
     FbtnRefresh: TButton;
     FrbRegion: TRadioButton;
@@ -49,6 +50,7 @@ type
     procedure FormResize(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure TimerTimer(Sender: TObject);
+    procedure ConnChange(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -222,6 +224,23 @@ begin
   FbtnRefresh.Width := 60;
   FbtnRefresh.OnClick := BtnRefreshClick;
 
+  lbl := TLabel.Create(Self);
+  lbl.Parent := Self;
+  lbl.Caption := '连接方式';
+  lbl.Left := 300;
+  lbl.Top := 14;
+
+  FcbConn := TComboBox.Create(Self);
+  FcbConn.Parent := Self;
+  FcbConn.Left := 300;
+  FcbConn.Top := 32;
+  FcbConn.Width := 130;
+  FcbConn.Style := csDropDownList;
+  FcbConn.Items.Add('USB (WinUSB)');
+  FcbConn.Items.Add('串口 (COM)');
+  FcbConn.ItemIndex := 0;
+  FcbConn.OnChange := ConnChange;
+
   gb := TGroupBox.Create(Self);
   gb.Parent := Self;
   gb.Caption := '截取屏幕';
@@ -315,6 +334,8 @@ begin
   FStatusBar.Parent := Self;
   FStatusBar.SimpleText := '就绪';
 
+  ConnChange(nil);
+
   ClientWidth := 456;
   ClientHeight := 340;
 end;
@@ -395,12 +416,15 @@ procedure TFormMain.StartStream;
 var
   port: string;
   res, q: Integer;
+  useWinUsb: Boolean;
 begin
   if FStream <> nil then
     Exit;
 
+  useWinUsb := (FcbConn.ItemIndex <> 1);
+
   port := Trim(FcbPort.Text);
-  if port = '' then
+  if (not useWinUsb) and (port = '') then
   begin
     ShowMessage('请先选择串口（点“刷新”）');
     Exit;
@@ -414,9 +438,15 @@ begin
     Exit;
   end;
 
-  FStream := TStreamThread.Create(port, res, q, FrbFull.Checked);
+  FStream := TStreamThread.Create(port, res, q, FrbFull.Checked, useWinUsb);
   FbtnStream.Caption := '停止截屏';
   FStatusBar.SimpleText := '开始截屏';
+end;
+
+procedure TFormMain.ConnChange(Sender: TObject);
+begin
+  FcbPort.Enabled := (FcbConn.ItemIndex = 1);
+  FbtnRefresh.Enabled := (FcbConn.ItemIndex = 1);
 end;
 
 procedure TFormMain.StopStream;

@@ -4,12 +4,13 @@ interface
 
 uses
   System.SysUtils, System.Classes, System.SyncObjs,
-  FishSerial, FishCapture;
+  FishSerial, FishWinUsb, FishCapture;
 
 type
   TStreamThread = class(TThread)
   private
     FPort: string;
+    FUseWinUsb: Boolean;
     FRes: Integer;
     FQuality: Integer;
     FFull: Boolean;
@@ -24,7 +25,7 @@ type
     procedure Execute; override;
   public
     constructor Create(const APort: string; ARes, AQuality: Integer;
-      AFull: Boolean);
+      AFull: Boolean; AUseWinUsb: Boolean = False);
     destructor Destroy; override;
     property FPS: Single read FFPS;
     property LastSize: Integer read FLastSize;
@@ -34,7 +35,7 @@ type
 implementation
 
 constructor TStreamThread.Create(const APort: string; ARes, AQuality: Integer;
-  AFull: Boolean);
+  AFull: Boolean; AUseWinUsb: Boolean);
 begin
   inherited Create(False);
   FreeOnTerminate := False;
@@ -42,6 +43,7 @@ begin
   FRes := ARes;
   FQuality := AQuality;
   FFull := AFull;
+  FUseWinUsb := AUseWinUsb;
   FLock := TCriticalSection.Create;
 end;
 
@@ -106,19 +108,35 @@ end;
 procedure TStreamThread.Execute;
 var
   sp: TSerialPort;
+  usb: TWinUsbDevice;
   cur, nxt, pkt: TMemoryStream;
   seq: Cardinal;
   t0: Cardinal;
   n0: Cardinal;
   i: Integer;
+  ok: Boolean;
 begin
-  sp := TSerialPort.Create;
+  sp := nil;
+  usb := nil;
   cur := nil;
   try
-    if not sp.Open(FPort) then
+    if FUseWinUsb then
     begin
-      SetError('打开串口失败: ' + FPort);
-      Exit;
+      usb := TWinUsbDevice.Create;
+      if not usb.Open(FISH_WINUSB_INTERFACE_GUID) then
+      begin
+        SetError('打开 WinUSB 设备失败（请确认设备在 USB 模式）');
+        Exit;
+      end;
+    end
+    else
+    begin
+      sp := TSerialPort.Create;
+      if not sp.Open(FPort) then
+      begin
+        SetError('打开串口失败: ' + FPort);
+        Exit;
+      end;
     end;
 
     seq := 0;
@@ -132,9 +150,13 @@ begin
 
       pkt := BuildFrame(seq, cur.Size, FRes, cur);
       try
-        if not sp.Write(pkt.Memory^, pkt.Size) then
+        if FUseWinUsb then
+          ok := usb.Write(pkt.Memory^, pkt.Size)
+        else
+          ok := sp.Write(pkt.Memory^, pkt.Size);
+        if not ok then
         begin
-          SetError('写串口失败');
+          SetError('写数据失败');
           Break;
         end;
       finally
@@ -152,8 +174,16 @@ begin
       begin
         if Terminated then
           Break;
-        if sp.ReadAck(100) then
-          Break;
+        if FUseWinUsb then
+        begin
+          if usb.ReadAck(100) then
+            Break;
+        end
+        else
+        begin
+          if sp.ReadAck(100) then
+            Break;
+        end;
       end;
       if Terminated then
         Break;
@@ -168,6 +198,7 @@ begin
   finally
     cur.Free;
     sp.Free;
+    usb.Free;
   end;
 end;
 
