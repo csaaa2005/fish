@@ -7,12 +7,14 @@ uses
 
 { 截屏并编码成 JPEG。
   Full=True : 整个主屏等比缩放到 Res×Res（黑边）
-  Full=False: 左上 240×240 缩放到 Res×Res }
-function CaptureJpeg(Res: Integer; Full: Boolean; Quality: Integer): TMemoryStream;
+  Full=False: 从 (SrcX, SrcY) 起取 240×240 缩放到 Res×Res }
+function CaptureJpeg(Res: Integer; Full: Boolean; Quality: Integer;
+  SrcX: Integer = 0; SrcY: Integer = 0): TMemoryStream;
 
 implementation
 
-function CaptureJpeg(Res: Integer; Full: Boolean; Quality: Integer): TMemoryStream;
+function CaptureJpeg(Res: Integer; Full: Boolean; Quality: Integer;
+  SrcX: Integer = 0; SrcY: Integer = 0): TMemoryStream;
 var
   srcBmp, dstBmp: TBitmap;
   ScreenDC, DstDC: HDC;
@@ -46,7 +48,10 @@ begin
     srcBmp.SetSize(W, H);
     ScreenDC := GetDC(0);
     try
-      BitBlt(srcBmp.Canvas.Handle, 0, 0, W, H, ScreenDC, 0, 0, SRCCOPY);
+      if Full then
+        BitBlt(srcBmp.Canvas.Handle, 0, 0, W, H, ScreenDC, 0, 0, SRCCOPY)
+      else
+        BitBlt(srcBmp.Canvas.Handle, 0, 0, W, H, ScreenDC, SrcX, SrcY, SRCCOPY);
     finally
       ReleaseDC(0, ScreenDC);
     end;

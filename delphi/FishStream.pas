@@ -6,6 +6,11 @@ uses
   System.SysUtils, System.Classes, System.SyncObjs,
   FishSerial, FishWinUsb, FishCapture;
 
+var
+  { 区域抓屏的左上角（由主窗口的抓取框位置更新） }
+  GCaptureX: Integer = 0;
+  GCaptureY: Integer = 0;
+
 type
   TStreamThread = class(TThread)
   private
@@ -140,7 +145,7 @@ begin
     end;
 
     seq := 0;
-    cur := CaptureJpeg(FRes, FFull, FQuality);
+    cur := CaptureJpeg(FRes, FFull, FQuality, GCaptureX, GCaptureY);
     t0 := GetTickCount;
     n0 := 0;
 
@@ -165,7 +170,7 @@ begin
       Inc(seq);
 
       // 设备解码期间准备下一帧
-      nxt := CaptureJpeg(FRes, FFull, FQuality);
+      nxt := CaptureJpeg(FRes, FFull, FQuality, GCaptureX, GCaptureY);
       cur.Free;
       cur := nxt;
 

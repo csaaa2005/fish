@@ -7,7 +7,7 @@ uses
   System.SysUtils, System.Classes, System.StrUtils, System.Win.Registry,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
-  FishStream;
+  FishStream, FishFrame;
 
 const
   APP_TITLE = 'Fish 副屏';
@@ -21,6 +21,7 @@ type
   TFormMain = class(TForm)
   private
     FStream: TStreamThread;
+    FFrame: TCaptureFrame;
     FTray: TTrayIcon;
     FPM: TPopupMenu;
     FTimer: TTimer;
@@ -53,6 +54,8 @@ type
     procedure FormDestroy(Sender: TObject);
     procedure TimerTimer(Sender: TObject);
     procedure ConnChange(Sender: TObject);
+    procedure ModeChange(Sender: TObject);
+    procedure FrameMoved(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -186,6 +189,14 @@ begin
   BuildUI;
   InitTray;
 
+  { 抓取框：区域模式下显示，鼠标按住红框拖动定位 }
+  FFrame := TCaptureFrame.Create(Self);
+  FFrame.Left := 80;
+  FFrame.Top := 80;
+  FFrame.OnMove := FrameMoved;
+  FFrame.Show;
+  FrameMoved(nil);
+
   FTimer := TTimer.Create(Self);
   FTimer.Interval := 300;
   FTimer.OnTimer := TimerTimer;
@@ -253,18 +264,20 @@ begin
 
   FrbRegion := TRadioButton.Create(Self);
   FrbRegion.Parent := gb;
-  FrbRegion.Caption := '左上 240×240';
+  FrbRegion.Caption := '区域 240×240（拖动红框）';
   FrbRegion.Left := 16;
   FrbRegion.Top := 24;
-  FrbRegion.Width := 130;
+  FrbRegion.Width := 200;
   FrbRegion.Checked := True;
+  FrbRegion.OnClick := ModeChange;
 
   FrbFull := TRadioButton.Create(Self);
   FrbFull.Parent := gb;
   FrbFull.Caption := '全屏（缩放）';
-  FrbFull.Left := 160;
+  FrbFull.Left := 220;
   FrbFull.Top := 24;
   FrbFull.Width := 130;
+  FrbFull.OnClick := ModeChange;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
@@ -472,6 +485,20 @@ procedure TFormMain.ConnChange(Sender: TObject);
 begin
   FcbPort.Enabled := (FcbConn.ItemIndex = 1);
   FbtnRefresh.Enabled := (FcbConn.ItemIndex = 1);
+end;
+
+procedure TFormMain.ModeChange(Sender: TObject);
+begin
+  if FFrame <> nil then
+    FFrame.Visible := FrbRegion.Checked;
+end;
+
+procedure TFormMain.FrameMoved(Sender: TObject);
+begin
+  if FFrame = nil then
+    Exit;
+  GCaptureX := FFrame.CaptureRect.Left;
+  GCaptureY := FFrame.CaptureRect.Top;
 end;
 
 procedure TFormMain.StopStream;
