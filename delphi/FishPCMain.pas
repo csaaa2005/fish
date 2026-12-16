@@ -4,7 +4,7 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, Winapi.WinInet,
-  System.SysUtils, System.Classes, System.StrUtils, System.Win.Registry,
+  System.SysUtils, System.Types, System.Classes, System.StrUtils, System.Win.Registry,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
   FishStream, FishFrame;
