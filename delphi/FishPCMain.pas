@@ -1413,7 +1413,7 @@ begin
           if WaitResponse then
           begin
             started := GetTickCount;
-            while (GetTickCount - started) < 10000 do
+            while (GetTickCount - started) < 20000 do
             begin
               if usb.ReadByte(bb, 100) then
               begin
@@ -1451,7 +1451,7 @@ begin
           if WaitResponse then
           begin
             started := GetTickCount;
-            while (GetTickCount - started) < 10000 do
+            while (GetTickCount - started) < 20000 do
             begin
               if sp.ReadByte(bb, 100) then
               begin
