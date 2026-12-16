@@ -65,6 +65,8 @@ var
 
 implementation
 
+{$R *.dfm}
+
 { ---------------- 简易 HTTP GET（WinInet） ---------------- }
 function HttpGetText(const URL: string; out Content: string): Boolean;
 var
@@ -194,6 +196,8 @@ var
   gb: TGroupBox;
 begin
   Caption := APP_TITLE;
+  Font.Name := 'Microsoft YaHei';
+  Font.Size := 9;
   BorderStyle := bsSingle;
   BorderIcons := BorderIcons - [biMaximize];
   Position := poScreenCenter;
