@@ -122,6 +122,8 @@ function WinUsb_ReadPipe(InterfaceHandle: THandle; PipeID: Byte;
 function GetOverlappedResult(hFile: THandle; lpOverlapped: POverlapped;
   lpNumberOfBytesTransferred: PDWORD; bWait: BOOL): BOOL; stdcall;
   external 'kernel32.dll';
+function CancelIoEx(hFile: THandle; lpOverlapped: POverlapped): BOOL;
+  stdcall; external 'kernel32.dll';
 
 constructor TWinUsbDevice.Create;
 begin
@@ -317,6 +319,11 @@ begin
     begin
       if GetOverlappedResult(FDeviceHandle, @ov, @n, False) then
         Result := (Integer(n) = Count);
+    end
+    else
+    begin
+      CancelIoEx(FDeviceHandle, @ov);
+      GetOverlappedResult(FDeviceHandle, @ov, @n, True);
     end;
   end;
 end;
@@ -347,11 +354,18 @@ begin
     end
     else if GetLastError = ERROR_IO_PENDING then
     begin
-      if WaitForSingleObject(FEvent, 100) = WAIT_OBJECT_0 then
+      { 等够管道超时（100ms）再多留一点，避免 OVERLAPPED 还挂起就被下一轮覆盖 }
+      if WaitForSingleObject(FEvent, 200) = WAIT_OBJECT_0 then
       begin
         if GetOverlappedResult(FDeviceHandle, @ov, @n, False) then
           if n = 1 then
             Exit(True);
+      end
+      else
+      begin
+        { 取消并等这次读真正结束，绝不让挂起的 I/O 引用栈上的 OVERLAPPED/缓冲区 }
+        CancelIoEx(FDeviceHandle, @ov);
+        GetOverlappedResult(FDeviceHandle, @ov, @n, True);
       end;
     end;
   end;
@@ -383,11 +397,16 @@ begin
     end
     else if GetLastError = ERROR_IO_PENDING then
     begin
-      if WaitForSingleObject(FEvent, 100) = WAIT_OBJECT_0 then
+      if WaitForSingleObject(FEvent, 200) = WAIT_OBJECT_0 then
       begin
         if GetOverlappedResult(FDeviceHandle, @ov, @n, False) then
           if (n = 1) and (b = $A5) then
             Exit(True);
+      end
+      else
+      begin
+        CancelIoEx(FDeviceHandle, @ov);
+        GetOverlappedResult(FDeviceHandle, @ov, @n, True);
       end;
     end;
   end;
