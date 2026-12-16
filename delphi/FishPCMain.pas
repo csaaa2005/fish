@@ -8,7 +8,7 @@ uses
   System.IniFiles,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
-  FishStream, FishFrame, FishCapture;
+  FishStream, FishFrame, FishCapture, FishLang;
 
 const
   APP_TITLE = 'Fish 副屏';
@@ -80,6 +80,7 @@ type
     procedure LoadCapturePos;
     procedure SaveSettings;
     procedure LoadSettings;
+    procedure LoadLanguage;
     procedure StopStream;
 
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
@@ -221,6 +222,7 @@ begin
   OnDestroy := FormDestroy;
   OnMouseWheel := FormMouseWheel;
 
+  LoadLanguage;   // 语言要在建界面前读（字体/标题/菜单都用 T() 翻译）
   BuildUI;
   LoadSettings;
   InitTray;
@@ -256,7 +258,7 @@ var
   lbl: TLabel;
   gb: TGroupBox;
 begin
-  Caption := APP_TITLE;
+  Caption := T(APP_TITLE, 'Fish Display');
   Font.Name := 'Microsoft YaHei';
   Font.Size := 9;
   BorderStyle := bsSingle;
@@ -265,7 +267,7 @@ begin
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
-  lbl.Caption := '设备';
+  lbl.Caption := T('设备', 'Device');
   lbl.Left := 12;
   lbl.Top := 14;
 
@@ -277,7 +279,7 @@ begin
 
   FbtnRefresh := TButton.Create(Self);
   FbtnRefresh.Parent := Self;
-  FbtnRefresh.Caption := '刷新';
+  FbtnRefresh.Caption := T('刷新', 'Refresh');
   FbtnRefresh.Left := 222;
   FbtnRefresh.Top := 30;
   FbtnRefresh.Width := 60;
@@ -285,7 +287,7 @@ begin
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
-  lbl.Caption := '连接方式';
+  lbl.Caption := T('连接方式', 'Connection');
   lbl.Left := 300;
   lbl.Top := 14;
 
@@ -296,13 +298,13 @@ begin
   FcbConn.Width := 130;
   FcbConn.Style := csDropDownList;
   FcbConn.Items.Add('USB (WinUSB)');
-  FcbConn.Items.Add('串口 (COM)');
+  FcbConn.Items.Add(T('串口 (COM)', 'Serial (COM)'));
   FcbConn.ItemIndex := 0;
   FcbConn.OnChange := ConnChange;
 
   gb := TGroupBox.Create(Self);
   gb.Parent := Self;
-  gb.Caption := '截取屏幕';
+  gb.Caption := T('截取屏幕', 'Capture');
   gb.Left := 12;
   gb.Top := 68;
   gb.Width := 430;
@@ -310,7 +312,7 @@ begin
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
-  lbl.Caption := '截屏方式';
+  lbl.Caption := T('截屏方式', 'Capture mode');
   lbl.Left := 16;
   lbl.Top := 24;
 
@@ -320,15 +322,15 @@ begin
   FcbMode.Top := 20;
   FcbMode.Width := 220;
   FcbMode.Style := csDropDownList;
-  FcbMode.Items.Add('按上次保存截屏');
-  FcbMode.Items.Add('按 240×240 截屏（鼠标选位置）');
-  FcbMode.Items.Add('按窗口截屏（鼠标选窗口）');
-  FcbMode.Items.Add('按屏幕截屏（鼠标选显示器）');
+  FcbMode.Items.Add(T('按上次保存截屏', 'Last capture'));
+  FcbMode.Items.Add(T('按 240×240 截屏（鼠标选位置）', '240×240 (pick position)'));
+  FcbMode.Items.Add(T('按窗口截屏（鼠标选窗口）', 'Window (pick window)'));
+  FcbMode.Items.Add(T('按屏幕截屏（鼠标选显示器）', 'Screen (pick monitor)'));
   FcbMode.ItemIndex := 0;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
-  lbl.Caption := '分辨率';
+  lbl.Caption := T('分辨率', 'Resolution');
   lbl.Left := 16;
   lbl.Top := 58;
 
@@ -345,7 +347,7 @@ begin
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
-  lbl.Caption := 'JPEG 质量';
+  lbl.Caption := T('JPEG 质量', 'JPEG quality');
   lbl.Left := 190;
   lbl.Top := 58;
 
@@ -364,7 +366,7 @@ begin
 
   FbtnStream := TButton.Create(Self);
   FbtnStream.Parent := gb;
-  FbtnStream.Caption := '开始截屏';
+  FbtnStream.Caption := T('开始截屏', 'Start capture');
   FbtnStream.Left := 16;
   FbtnStream.Top := 96;
   FbtnStream.Width := 100;
@@ -372,13 +374,13 @@ begin
 
   FlblStatus := TLabel.Create(Self);
   FlblStatus.Parent := gb;
-  FlblStatus.Caption := '未开始';
+  FlblStatus.Caption := T('未开始', 'Not started');
   FlblStatus.Left := 130;
   FlblStatus.Top := 102;
 
   FchkHide := TCheckBox.Create(Self);
   FchkHide.Parent := gb;
-  FchkHide.Caption := '开始截屏后最小化到托盘';
+  FchkHide.Caption := T('开始截屏后最小化到托盘', 'Minimize to tray after start');
   FchkHide.Left := 270;
   FchkHide.Top := 96;
   FchkHide.Width := 155;
@@ -386,7 +388,7 @@ begin
 
   FchkStretch := TCheckBox.Create(Self);
   FchkStretch.Parent := gb;
-  FchkStretch.Caption := '允许拉伸变形（填满 240×240，不保持比例）';
+  FchkStretch.Caption := T('允许拉伸变形（填满 240×240，不保持比例）', 'Allow stretch (fill 240×240)');
   FchkStretch.Left := 16;
   FchkStretch.Top := 122;
   FchkStretch.Width := 300;
@@ -395,7 +397,7 @@ begin
 
   gb := TGroupBox.Create(Self);
   gb.Parent := Self;
-  gb.Caption := '版本';
+  gb.Caption := T('版本', 'Version');
   gb.Left := 12;
   gb.Top := 228;
   gb.Width := 430;
@@ -403,13 +405,13 @@ begin
 
   FlblVersion := TLabel.Create(Self);
   FlblVersion.Parent := gb;
-  FlblVersion.Caption := '当前版本 v' + APP_VERSION;
+  FlblVersion.Caption := T('当前版本 v', 'Version v') + APP_VERSION;
   FlblVersion.Left := 16;
   FlblVersion.Top := 30;
 
   FbtnUpdate := TButton.Create(Self);
   FbtnUpdate.Parent := gb;
-  FbtnUpdate.Caption := '检测版本升级';
+  FbtnUpdate.Caption := T('检测版本升级', 'Check for updates');
   FbtnUpdate.Left := 270;
   FbtnUpdate.Top := 22;
   FbtnUpdate.Width := 140;
@@ -417,7 +419,7 @@ begin
 
   FStatusBar := TStatusBar.Create(Self);
   FStatusBar.Parent := Self;
-  FStatusBar.SimpleText := '就绪';
+  FStatusBar.SimpleText := T('就绪', 'Ready');
 
   SetDoubleBufferedRec(Self);
 
@@ -444,7 +446,7 @@ begin
   FPM := TPopupMenu.Create(Self);
 
   mi := TMenuItem.Create(FPM);
-  mi.Caption := '显示主窗口';
+  mi.Caption := T('显示主窗口', 'Show main window');
   mi.OnClick := MenuShowClick;
   FPM.Items.Add(mi);
 
@@ -453,7 +455,7 @@ begin
   FPM.Items.Add(mi);
 
   mi := TMenuItem.Create(FPM);
-  mi.Caption := '截取屏幕（开始/停止）';
+  mi.Caption := T('截取屏幕（开始/停止）', 'Capture (start/stop)');
   mi.OnClick := MenuToggleClick;
   FPM.Items.Add(mi);
 
@@ -462,13 +464,13 @@ begin
   FPM.Items.Add(mi);
 
   mi := TMenuItem.Create(FPM);
-  mi.Caption := '退出';
+  mi.Caption := T('退出', 'Exit');
   mi.OnClick := MenuExitClick;
   FPM.Items.Add(mi);
 
   FTray := TTrayIcon.Create(Self);
   FTray.Icon.Handle := LoadIcon(0, IDI_APPLICATION);
-  FTray.Hint := APP_TITLE;
+  FTray.Hint := T(APP_TITLE, 'Fish Display');
   FTray.PopupMenu := FPM;
   FTray.OnDblClick := TrayDblClick;
   FTray.Visible := True;
@@ -522,21 +524,21 @@ begin
 
   if (not useWinUsb) and (Trim(FcbPort.Text) = '') then
   begin
-    ShowMessage('请先选择串口（点“刷新”）');
+    ShowMessage(T('请先选择串口（点“刷新”）', 'Select a serial port first (click Refresh)'));
     Exit;
   end;
 
   res := StrToIntDef(FcbRes.Text, 120);
   if (res <> 60) and (res <> 120) and (res <> 240) then
   begin
-    ShowMessage('分辨率应为 60 / 120 / 240');
+    ShowMessage(T('分辨率应为 60 / 120 / 240', 'Resolution must be 60 / 120 / 240'));
     Exit;
   end;
 
   q := StrToIntDef(Trim(FedQuality.Text), 70);
   if (q < 10) or (q > 100) then
   begin
-    ShowMessage('JPEG 质量应在 10~100');
+    ShowMessage(T('JPEG 质量应在 10~100', 'JPEG quality must be 10-100'));
     Exit;
   end;
 
@@ -555,8 +557,8 @@ begin
   q := StrToIntDef(Trim(FedQuality.Text), 70);
 
   FStream := TStreamThread.Create(port, res, q, useWinUsb);
-  FbtnStream.Caption := '停止截屏';
-  FStatusBar.SimpleText := '开始截屏';
+  FbtnStream.Caption := T('停止截屏', 'Stop capture');
+  FStatusBar.SimpleText := T('开始截屏', 'Capturing');
 end;
 
 procedure TFormMain.StartPick(AKind: Integer);
@@ -574,15 +576,15 @@ begin
     CAPMODE_REGION:
       begin
         FFrame.SetFixedSize;
-        FStatusBar.SimpleText := '移动鼠标，让红框右下角对准目标，点击左键确认';
+        FStatusBar.SimpleText := T('移动鼠标，让红框右下角对准目标，点击左键确认', 'Move the mouse: frame bottom-right on target, left-click to confirm');
       end;
     CAPMODE_WINDOW:
       begin
-        FStatusBar.SimpleText := '鼠标移到目标窗口上（红框会框住它），点击左键确认';
+        FStatusBar.SimpleText := T('鼠标移到目标窗口上（红框会框住它），点击左键确认', 'Move over the target window (frame highlights it), left-click to confirm');
       end;
     CAPMODE_SCREEN:
       begin
-        FStatusBar.SimpleText := Format('检测到 %d 个屏幕，鼠标移到目标屏幕点击左键确认',
+        FStatusBar.SimpleText := Format(T('检测到 %d 个屏幕，鼠标移到目标屏幕点击左键确认', 'Detected %d monitor(s); move to the target monitor, left-click to confirm'),
           [Screen.MonitorCount]);
       end;
   end;
@@ -991,6 +993,27 @@ begin
   end;
 end;
 
+procedure TFormMain.LoadLanguage;
+var
+  ini: TIniFile;
+  s: string;
+begin
+  // FishPC.ini 的 [UI] Lan=cn / en；改完要重启程序
+  if not FileExists(IniPath) then
+    Exit;
+  try
+    ini := TIniFile.Create(IniPath);
+    try
+      s := Trim(ini.ReadString('UI', 'Lan', ''));
+      if s <> '' then
+        GLang := LowerCase(s);
+    finally
+      ini.Free;
+    end;
+  except
+  end;
+end;
+
 procedure TFormMain.SaveSettings;
 var
   ini: TIniFile;
@@ -1002,6 +1025,7 @@ begin
       ini.WriteInteger('UI', 'Res', FcbRes.ItemIndex);
       ini.WriteInteger('UI', 'Quality', StrToIntDef(Trim(FedQuality.Text), 70));
       ini.WriteInteger('UI', 'Stretch', Ord(FchkStretch.Checked));
+      ini.WriteString('UI', 'Lan', GLang);
     finally
       ini.Free;
     end;
@@ -1085,7 +1109,7 @@ begin
     FStream.WaitFor;
     FreeAndNil(FStream);
   end;
-  FbtnStream.Caption := '开始截屏';
+  FbtnStream.Caption := T('开始截屏', 'Start capture');
   if (FFrame <> nil) and (not FPicking) then
     FFrame.Visible := False;
 end;
@@ -1126,22 +1150,22 @@ begin
   err := FStream.TakeError;
   if err <> '' then
   begin
-    FlblStatus.Caption := '错误: ' + err;
-    FStatusBar.SimpleText := '错误: ' + err;
+    FlblStatus.Caption := T('错误: ', 'Error: ') + err;
+    FStatusBar.SimpleText := T('错误: ', 'Error: ') + err;
     FreeAndNil(FStream);
-    FbtnStream.Caption := '开始截屏';
+    FbtnStream.Caption := T('开始截屏', 'Start capture');
     Exit;
   end;
 
   if FStream.Finished then
   begin
-    FlblStatus.Caption := '已停止';
-    FbtnStream.Caption := '开始截屏';
+    FlblStatus.Caption := T('已停止', 'Stopped');
+    FbtnStream.Caption := T('开始截屏', 'Start capture');
     FreeAndNil(FStream);
     Exit;
   end;
 
-  FlblStatus.Caption := Format('发送中 %.1f fps  (%d B/帧)',
+  FlblStatus.Caption := Format(T('发送中 %.1f fps  (%d B/帧)', 'Sending %.1f fps  (%d B/frame)'),
     [FStream.FPS, FStream.LastSize]);
 end;
 
@@ -1188,14 +1212,14 @@ var
 begin
   if UPDATE_URL = '' then
   begin
-    ShowMessage('当前版本 v' + APP_VERSION + #13#10#13#10 +
-      '未配置更新地址（UPDATE_URL 为空）');
+    ShowMessage(T('当前版本 v', 'Version v') + APP_VERSION + #13#10#13#10 +
+      T('未配置更新地址（UPDATE_URL 为空）', 'UPDATE_URL is not configured'));
     Exit;
   end;
 
   if not HttpGetText(UPDATE_URL, json) then
   begin
-    ShowMessage('检查失败：无法连接更新地址');
+    ShowMessage(T('检查失败：无法连接更新地址', 'Check failed: cannot reach the update URL'));
     Exit;
   end;
 
@@ -1205,15 +1229,15 @@ begin
 
   if (latest <> '') and (VersionCmp(latest, APP_VERSION) > 0) then
   begin
-    msg := '发现新版本 v' + latest + '（当前 v' + APP_VERSION + '）';
+    msg := T('发现新版本 v', 'New version v') + latest + T('（当前 v', ' (current v') + APP_VERSION + T('）', ')');
     if notes <> '' then
       msg := msg + #13#10#13#10 + notes;
     if url <> '' then
-      msg := msg + #13#10#13#10 + '下载地址：' + #13#10 + url;
+      msg := msg + #13#10#13#10 + T('下载地址：', 'Download: ') + #13#10 + url;
     ShowMessage(msg);
   end
   else
-    ShowMessage('当前已是最新版本 v' + APP_VERSION);
+    ShowMessage(T('当前已是最新版本 v', 'Already up to date, v') + APP_VERSION);
 end;
 
 end.

@@ -3,7 +3,7 @@
 interface
 
 uses
-  Winapi.Windows, System.SysUtils;
+  Winapi.Windows, System.SysUtils, FishLang;
 
 const
   { 固件里 MS OS 2.0 描述符声明的 DeviceInterfaceGUID }
@@ -187,7 +187,7 @@ begin
     DIGCF_PRESENT or DIGCF_DEVICEINTERFACE);
   if hDevInfo = THandle(INVALID_HANDLE_VALUE) then
   begin
-    FLastError := Format('SetupDiGetClassDevs 失败 (err %d)', [GetLastError]);
+    FLastError := Format(T('SetupDiGetClassDevs 失败 (err %d)', 'SetupDiGetClassDevs failed (err %d)'), [GetLastError]);
     Exit;
   end;
 
@@ -251,19 +251,19 @@ begin
                 found := True;
               end
               else
-                FLastError := Format('未找到 Bulk 管道 (in=%d out=%d, endpoints=%d)',
+                FLastError := Format(T('未找到 Bulk 管道 (in=%d out=%d, endpoints=%d)', 'No bulk pipes found (in=%d out=%d, endpoints=%d)'),
                   [FPipeIn, FPipeOut, ifd.bNumEndpoints]);
             end
             else
             begin
               err := GetLastError;
-              FLastError := Format('WinUsb_QueryInterfaceSettings 失败 (err %d)', [err]);
+              FLastError := Format(T('WinUsb_QueryInterfaceSettings 失败 (err %d)', 'WinUsb_QueryInterfaceSettings failed (err %d)'), [err]);
             end;
           end
           else
           begin
             err := GetLastError;
-            FLastError := Format('WinUsb_Initialize 失败 (err %d)', [err]);
+            FLastError := Format(T('WinUsb_Initialize 失败 (err %d)', 'WinUsb_Initialize failed (err %d)'), [err]);
           end;
           if not found then
             Close;   // 关掉这次打开的句柄，继续找下一个
@@ -271,13 +271,13 @@ begin
         else
         begin
           err := GetLastError;
-          FLastError := Format('CreateFile 失败 (err %d)', [err]);
+          FLastError := Format(T('CreateFile 失败 (err %d)', 'CreateFile failed (err %d)'), [err]);
         end;
       end
       else
       begin
         err := GetLastError;
-        FLastError := Format('SetupDiGetDeviceInterfaceDetail 失败 (err %d)', [err]);
+        FLastError := Format(T('SetupDiGetDeviceInterfaceDetail 失败 (err %d)', 'SetupDiGetDeviceInterfaceDetail failed (err %d)'), [err]);
       end;
     end;
 
@@ -285,9 +285,9 @@ begin
     if not found then
     begin
       if idx = 0 then
-        FLastError := '没找到设备接口（设备可能不在 USB 模式）'
+        FLastError := T('没找到设备接口（设备可能不在 USB 模式）', 'No device interface found (device may not be in USB mode)')
       else if FLastError = '' then
-        FLastError := '设备接口存在但打开失败';
+        FLastError := T('设备接口存在但打开失败', 'Device interface exists but failed to open');
     end;
   finally
     SetupDiDestroyDeviceInfoList(hDevInfo);

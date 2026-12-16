@@ -41,6 +41,23 @@
     按 DeviceInterfaceGUID `5A3B2C1D-4E6F-4A7B-8C9D-0E1F2A3B4C5D` 枚举（VID `303A` / PID `8001`）
   - **串口 (COM)**：设备按住 SET 上电（调试模式，USB Serial/JTAG）时使用，串口从注册表枚举
 
+### 配置项（FishPC.ini，程序目录）
+
+```ini
+[UI]
+Lan=cn          ; cn = 中文（默认），en = English（改完要重启程序）
+Mode=0          ; 截屏方式 0..3
+Res=1           ; 分辨率索引
+Quality=70      ; JPEG 质量 10~100
+Stretch=0       ; 1 = 允许拉伸变形
+[Capture]
+X=...  Y=...    ; 上次 240×240 位置
+LastMode=... LastLeft=... LastTop=... LastRight=... LastBottom=...
+LastClass=... LastTitle=...
+```
+
+注册表 `HKCU\Software\Fish\FishPC` 里也存一份（读的时候优先用 INI）。
+
 ### 协议
 
 与设备端一致（`FISH` 帧，见 [PROTOCOL.md](PROTOCOL.md)）：

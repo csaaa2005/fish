@@ -4,7 +4,7 @@ interface
 
 uses
   Winapi.Windows, System.SysUtils, System.Classes, System.SyncObjs,
-  FishSerial, FishWinUsb, FishCapture;
+  FishSerial, FishWinUsb, FishCapture, FishLang;
 
 var
   { 当前截屏区域（屏幕坐标）：区域模式 240×240 / 屏幕模式整个显示器 }
@@ -155,7 +155,8 @@ begin
       usb := TWinUsbDevice.Create;
       if not usb.Open(FISH_WINUSB_INTERFACE_GUID) then
       begin
-        SetError('打开 WinUSB 设备失败: ' + usb.LastError);
+        SetError(T('打开 WinUSB 设备失败: ', 'Failed to open WinUSB device: ') +
+          usb.LastError);
         Exit;
       end;
     end
@@ -164,7 +165,7 @@ begin
       sp := TSerialPort.Create;
       if not sp.Open(FPort) then
       begin
-        SetError('打开串口失败: ' + FPort);
+        SetError(T('打开串口失败: ', 'Failed to open serial port: ') + FPort);
         Exit;
       end;
     end;
@@ -187,7 +188,7 @@ begin
           ok := sp.Write(pkt.Memory^, pkt.Size);
         if not ok then
         begin
-          SetError('写数据失败');
+          SetError(T('写数据失败', 'Write failed'));
           Break;
         end;
       finally
