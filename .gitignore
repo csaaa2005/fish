@@ -8,3 +8,5 @@ __history/
 *.~*
 .DS_Store
 Thumbs.db
+
+delphi/FishPC.ini
