@@ -1520,6 +1520,7 @@ var
     rawLine, rawSsid: RawByteString;
     decLine: string;
     j, pipePos: Integer;
+    rssiText: string;
   begin
     rawLine := rawLine0;
     if (Length(rawLine) > 0) and (rawLine[Length(rawLine)] = #13) then
@@ -1548,11 +1549,18 @@ var
     end;
 
     if pipePos > 0 then
-      rawSsid := Copy(rawLine, 1, pipePos - 1)
+    begin
+      rawSsid := Copy(rawLine, 1, pipePos - 1);
+      rssiText := ' (' + Trim(DecodeSsidText(Copy(rawLine, pipePos + 1,
+        Length(rawLine) - pipePos))) + ')';
+    end
     else
+    begin
       rawSsid := rawLine;
+      rssiText := '';
+    end;
 
-    FcbWifiSsid.Items.Add(Trim(DecodeSsidText(rawSsid)));
+    FcbWifiSsid.Items.Add(Trim(DecodeSsidText(rawSsid)) + rssiText);
     SetLength(FWifiRaw, Length(FWifiRaw) + 1);
     FWifiRaw[High(FWifiRaw)] := rawSsid;
   end;
