@@ -101,7 +101,7 @@ type
     procedure BtnWifiClick(Sender: TObject);
     procedure BtnWifiScanClick(Sender: TObject);
     function SendCfgAndRead(const Payload: string; WaitResponse: Boolean;
-      out Resp: string): Boolean;
+      out Resp: RawByteString): Boolean;
     procedure MenuShowClick(Sender: TObject);
     procedure MenuToggleClick(Sender: TObject);
     procedure MenuExitClick(Sender: TObject);
@@ -1297,8 +1297,52 @@ begin
     ShowMessage(T('当前已是最新版本 v', 'Already up to date, v') + APP_VERSION);
 end;
 
+function RawContains(const S, Sub: RawByteString): Boolean;
+var
+  i, j: Integer;
+begin
+  Result := False;
+  if Sub = '' then
+    Exit(True);
+  for i := 1 to Length(S) - Length(Sub) + 1 do
+  begin
+    j := 1;
+    while (j <= Length(Sub)) and (S[i + j - 1] = Sub[j]) do
+      Inc(j);
+    if j > Length(Sub) then
+      Exit(True);
+  end;
+end;
+
+{ 设备回传的 SSID 是原始字节（多为 UTF-8，老路由可能是 GBK）：
+  先按 UTF-8 严格解码，不行再按系统代码页（GBK）解码 }
+function DecodeSsidText(const Raw: RawByteString): string;
+var
+  n: Integer;
+begin
+  Result := '';
+  if Raw = '' then
+    Exit;
+  n := MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, PAnsiChar(Raw),
+    Length(Raw), nil, 0);
+  if n > 0 then
+  begin
+    SetLength(Result, n);
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, PAnsiChar(Raw),
+      Length(Raw), PWideChar(Result), n);
+  end
+  else
+  begin
+    n := MultiByteToWideChar(CP_ACP, 0, PAnsiChar(Raw), Length(Raw), nil, 0);
+    SetLength(Result, n);
+    if n > 0 then
+      MultiByteToWideChar(CP_ACP, 0, PAnsiChar(Raw), Length(Raw),
+        PWideChar(Result), n);
+  end;
+end;
+
 function TFormMain.SendCfgAndRead(const Payload: string; WaitResponse: Boolean;
-  out Resp: string): Boolean;
+  out Resp: RawByteString): Boolean;
 var
   b: RawByteString;
   h: array[0..17] of Byte;
@@ -1360,7 +1404,7 @@ begin
               if usb.ReadByte(bb, 100) then
               begin
                 AppendByte(bb);
-                if Pos('#END', Resp) > 0 then
+                if RawContains(Resp, '#END') then
                   Break;
               end;
             end;
@@ -1398,7 +1442,7 @@ begin
               if sp.ReadByte(bb, 100) then
               begin
                 AppendByte(bb);
-                if Pos('#END', Resp) > 0 then
+                if RawContains(Resp, '#END') then
                   Break;
               end;
             end;
@@ -1417,8 +1461,9 @@ end;
 
 procedure TFormMain.BtnWifiClick(Sender: TObject);
 var
-  resp: string;
+  resp: RawByteString;
   ok: Boolean;
+  payload: string;
 begin
   if FStream <> nil then
   begin
@@ -1431,8 +1476,15 @@ begin
     Exit;
   end;
 
-  ok := SendCfgAndRead('SSID=' + Trim(FcbWifiSsid.Text) + #10 +
-                       'PASS=' + Trim(FEdWifiPass.Text), False, resp);
+  // 从下拉框选的（ItemIndex >= 0）→ 发 AP 下标，避免 SSID 编码来回转换；
+  // 手动输入的 → 发 SSID 文本
+  if FcbWifiSsid.ItemIndex >= 0 then
+    payload := 'AP=' + IntToStr(FcbWifiSsid.ItemIndex) + #10
+  else
+    payload := 'SSID=' + Trim(FcbWifiSsid.Text) + #10;
+  payload := payload + 'PASS=' + Trim(FEdWifiPass.Text);
+
+  ok := SendCfgAndRead(payload, False, resp);
   if ok then
     ShowMessage(T('WiFi 配置已发送（设备会保存并连接）',
       'WiFi config sent (device will save and connect)'))
@@ -1442,8 +1494,9 @@ end;
 
 procedure TFormMain.BtnWifiScanClick(Sender: TObject);
 var
-  resp: string;
+  resp: RawByteString;
   ok: Boolean;
+  text: string;
   lines: TStringList;
   i, p: Integer;
   ln: string;
@@ -1467,10 +1520,12 @@ begin
     Exit;
   end;
 
+  text := DecodeSsidText(resp);
+
   FcbWifiSsid.Items.Clear;
   lines := TStringList.Create;
   try
-    lines.Text := resp;
+    lines.Text := text;
     for i := 0 to lines.Count - 1 do
     begin
       ln := Trim(lines[i]);
