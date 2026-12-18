@@ -1,0 +1,150 @@
+/*
+ * 视频帧解析（与传输方式无关）
+ *
+ * 状态机：SYNC（找 "FISH"）→ HEADER（18 字节）→ PAYLOAD（len 字节）→ 解码 → ACK
+ */
+#include <stdio.h>
+#include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "esp_heap_caps.h"
+
+#include "video_proto.h"
+#include "video_stream.h"
+#include "video_rx.h"
+#include "wifi_prov.h"
+
+#define VIDEO_MAX_PAYLOAD   (128 * 1024)
+
+typedef enum {
+    ST_SYNC = 0,
+    ST_HEADER,
+    ST_PAYLOAD,
+} rx_state_t;
+
+static video_rx_write_cb_t s_writer = NULL;
+static uint8_t *s_payload = NULL;
+static uint8_t  s_hdr[VPROTO_HEADER_LEN];
+static rx_state_t s_state = ST_SYNC;
+static int      s_sync_pos = 0;
+static int      s_hdr_pos = 0;
+static uint32_t s_need = 0;
+static uint32_t s_got = 0;
+static uint8_t  s_type = 0;
+static uint16_t s_w = 0;
+static uint16_t s_h = 0;
+static uint32_t s_frames = 0;
+static uint32_t s_errors = 0;
+
+static const uint8_t s_magic[4] = { 'F', 'I', 'S', 'H' };
+
+bool video_rx_init(void)
+{
+    if (s_payload == NULL) {
+        s_payload = heap_caps_malloc(VIDEO_MAX_PAYLOAD, MALLOC_CAP_SPIRAM);
+    }
+    s_state = ST_SYNC;
+    s_sync_pos = 0;
+    s_hdr_pos = 0;
+    s_need = 0;
+    s_got = 0;
+    return s_payload != NULL;
+}
+
+uint32_t video_rx_frames(void) { return s_frames; }
+uint32_t video_rx_errors(void) { return s_errors; }
+
+void video_rx_set_writer(video_rx_write_cb_t cb)
+{
+    s_writer = cb;
+}
+
+void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
+{
+    if (s_payload == NULL || data == NULL) {
+        return;
+    }
+
+    for (size_t i = 0; i < len; i++) {
+        uint8_t b = data[i];
+
+        switch (s_state) {
+        case ST_SYNC:
+            if (b == s_magic[s_sync_pos]) {
+                s_hdr[s_sync_pos] = b;
+                s_sync_pos++;
+                if (s_sync_pos == 4) {
+                    s_sync_pos = 0;
+                    s_hdr_pos = 4;
+                    s_state = ST_HEADER;
+                }
+            } else {
+                s_sync_pos = (b == s_magic[0]) ? 1 : 0;
+                if (s_sync_pos == 1) {
+                    s_hdr[0] = b;
+                }
+            }
+            break;
+
+        case ST_HEADER:
+            s_hdr[s_hdr_pos++] = b;
+            if (s_hdr_pos >= VPROTO_HEADER_LEN) {
+                vproto_header_t h;
+                if (vproto_parse_header(s_hdr, &h) &&
+                    h.len > 0 && h.len <= VIDEO_MAX_PAYLOAD) {
+                    s_type = h.type;
+                    s_w = h.width;
+                    s_h = h.height;
+                    s_need = h.len;
+                    s_got = 0;
+                    s_state = ST_PAYLOAD;
+                } else {
+                    s_errors++;
+                    s_state = ST_SYNC;
+                    s_sync_pos = 0;
+                    s_hdr_pos = 0;
+                }
+            }
+            break;
+
+        case ST_PAYLOAD:
+            s_payload[s_got++] = b;
+            if (s_got >= s_need) {
+                if (s_type == VPROTO_TYPE_JPEG) {
+                    if (video_show_jpeg(s_payload, s_need, s_w, s_h)) {
+                        s_frames++;
+                    } else {
+                        s_errors++;
+                    }
+                } else if (s_type == VPROTO_TYPE_CFG) {
+                    printf("cfg frame: len=%u '%.*s'\n", (unsigned)s_need,
+                           (int)(s_need < 48 ? s_need : 48), (const char *)s_payload);
+                    if (s_need == 4 && memcmp(s_payload, "SCAN", 4) == 0) {
+                        /* 扫描 WiFi，把结果文本（FISHAP\n…\n#END）回给 PC */
+                        wifi_prov_scan();
+                        if (s_writer != NULL) {
+                            char *buf = (char *)s_payload;   /* 复用 payload 缓冲（128 KB） */
+                            wifi_prov_format_ap_list(buf, 2048);
+                            s_writer(buf, strlen(buf));
+                        }
+                    } else if (!wifi_prov_handle_cfg(s_payload, s_need)) {
+                        /* WiFi 配网文本（SSID=...\nPASS=...） */
+                        s_errors++;
+                    }
+                }
+                if (ack_cb != NULL) {
+                    ack_cb();
+                }
+                s_state = ST_SYNC;
+                s_sync_pos = 0;
+                s_hdr_pos = 0;
+            }
+            break;
+
+        default:
+            s_state = ST_SYNC;
+            break;
+        }
+    }
+}

@@ -11,3 +11,5 @@ Thumbs.db
 
 delphi/FishPC.ini
 delphi/lastscan.bin
+bringup/build/
+bringup/managed_components/

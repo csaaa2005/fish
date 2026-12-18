@@ -1,0 +1,3 @@
+idf_component_register(SRCS "main.c" "lcd.c" "jpeg_dec.c" "video_stream.c" "video_rx.c" "usb_vendor.c" "bootlog.c"
+                            "font8x16.c" "ui_text.c" "menu.c" "wifi_prov.c" "wifi_net.c"
+                       INCLUDE_DIRS ".")
