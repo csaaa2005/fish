@@ -309,6 +309,7 @@ begin
   FcbConn.Style := csDropDownList;
   FcbConn.Items.Add('USB (WinUSB)');
   FcbConn.Items.Add(T('串口 (COM)', 'Serial (COM)'));
+  FcbConn.Items.Add(T('WiFi (TCP)', 'WiFi (TCP)'));
   FcbConn.ItemIndex := 0;
   FcbConn.OnChange := ConnChange;
 
@@ -579,9 +580,9 @@ begin
   if FStream <> nil then
     Exit;
 
-  useWinUsb := (FcbConn.ItemIndex <> 1);
+  useWinUsb := (FcbConn.ItemIndex = 0);
 
-  if (not useWinUsb) and (Trim(FcbPort.Text) = '') then
+  if (FcbConn.ItemIndex = 1) and (Trim(FcbPort.Text) = '') then
   begin
     ShowMessage(T('请先选择串口（点“刷新”）', 'Select a serial port first (click Refresh)'));
     Exit;
@@ -610,12 +611,12 @@ var
   res, q: Integer;
   useWinUsb: Boolean;
 begin
-  useWinUsb := (FcbConn.ItemIndex <> 1);
+  useWinUsb := (FcbConn.ItemIndex = 0);
   port := Trim(FcbPort.Text);
   res := StrToIntDef(FcbRes.Text, 120);
   q := StrToIntDef(Trim(FedQuality.Text), 70);
 
-  FStream := TStreamThread.Create(port, res, q, useWinUsb);
+  FStream := TStreamThread.Create(port, res, q, useWinUsb, FcbConn.ItemIndex = 2);
   FbtnStream.Caption := T('停止截屏', 'Stop capture');
   FStatusBar.SimpleText := T('开始截屏', 'Capturing');
 end;

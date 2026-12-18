@@ -4,7 +4,8 @@ interface
 
 uses
   Winapi.Windows, System.SysUtils, System.Classes, System.SyncObjs,
-  FishSerial, FishWinUsb, FishCapture, FishLang;
+  System.Generics.Collections,
+  FishSerial, FishWinUsb, FishCapture, FishLang, FishNet;
 
 var
   { 当前截屏区域（屏幕坐标）：区域模式 240×240 / 屏幕模式整个显示器 }
@@ -25,6 +26,8 @@ type
   private
     FPort: string;
     FUseWinUsb: Boolean;
+    FUseWifi: Boolean;
+    FLinks: TObjectList<TTcpLink>;
     FRes: Integer;
     FQuality: Integer;
     FFPS: Single;
@@ -38,7 +41,7 @@ type
     procedure Execute; override;
   public
     constructor Create(const APort: string; ARes, AQuality: Integer;
-      AUseWinUsb: Boolean = False);
+      AUseWinUsb: Boolean = False; AUseWifi: Boolean = False);
     destructor Destroy; override;
     property FPS: Single read FFPS;
     property LastSize: Integer read FLastSize;
@@ -65,7 +68,7 @@ begin
 end;
 
 constructor TStreamThread.Create(const APort: string; ARes, AQuality: Integer;
-  AUseWinUsb: Boolean);
+  AUseWinUsb, AUseWifi: Boolean);
 begin
   inherited Create(False);
   FreeOnTerminate := False;
@@ -73,11 +76,14 @@ begin
   FRes := ARes;
   FQuality := AQuality;
   FUseWinUsb := AUseWinUsb;
+  FUseWifi := AUseWifi;
+  FLinks := TObjectList<TTcpLink>.Create(True);
   FLock := TCriticalSection.Create;
 end;
 
 destructor TStreamThread.Destroy;
 begin
+  FLinks.Free;
   FLock.Free;
   inherited;
 end;
@@ -142,15 +148,40 @@ var
   seq: Cardinal;
   t0: Cardinal;
   n0: Cardinal;
-  i: Integer;
-  ok: Boolean;
+  i, j: Integer;
+  ok, got: Boolean;
   r: TRect;
+  devs: TWifiDeviceArray;
+  link: TTcpLink;
 begin
   sp := nil;
   usb := nil;
   cur := nil;
   try
-    if FUseWinUsb then
+    if FUseWifi then
+    begin
+      { 广播发现：给所有回应的设备都连上并推流（不需要选择） }
+      devs := DiscoverWifiDevices(1500);
+      if Length(devs) = 0 then
+      begin
+        SetError(T('未发现 WiFi 设备（广播没有回应）', 'No WiFi device found (no broadcast reply)'));
+        Exit;
+      end;
+      for i := 0 to High(devs) do
+      begin
+        link := TTcpLink.Create;
+        if link.Connect(devs[i].IP, devs[i].Port, 3000) then
+          FLinks.Add(link)
+        else
+          link.Free;
+      end;
+      if FLinks.Count = 0 then
+      begin
+        SetError(T('WiFi 设备连接失败', 'Failed to connect to WiFi device'));
+        Exit;
+      end;
+    end
+    else if FUseWinUsb then
     begin
       usb := TWinUsbDevice.Create;
       if not usb.Open(FISH_WINUSB_INTERFACE_GUID) then
@@ -182,7 +213,17 @@ begin
 
       pkt := BuildFrame(seq, cur.Size, FRes, cur);
       try
-        if FUseWinUsb then
+        ok := True;
+        if FUseWifi then
+        begin
+          for j := 0 to FLinks.Count - 1 do
+            if not FLinks[j].Write(pkt.Memory^, pkt.Size) then
+            begin
+              ok := False;
+              Break;
+            end;
+        end
+        else if FUseWinUsb then
           ok := usb.Write(pkt.Memory^, pkt.Size)
         else
           ok := sp.Write(pkt.Memory^, pkt.Size);
@@ -202,24 +243,54 @@ begin
       cur.Free;
       cur := nxt;
 
-      // 等 ACK（设备每处理完一帧回 1 字节 0xA5），期间可响应 Terminate
-      for i := 1 to 20 do
+      if FUseWifi then
       begin
+        { 每台设备都要回 ACK（0xA5） }
+        for j := 0 to FLinks.Count - 1 do
+        begin
+          got := False;
+          for i := 1 to 20 do
+          begin
+            if Terminated then
+              Break;
+            if FLinks[j].ReadAck(100) then
+            begin
+              got := True;
+              Break;
+            end;
+          end;
+          if Terminated then
+            Break;
+          if not got then
+          begin
+            SetError(T('WiFi 等待 ACK 超时', 'WiFi ACK timeout'));
+            Break;
+          end;
+        end;
         if Terminated then
           Break;
-        if FUseWinUsb then
+      end
+      else
+      begin
+        // 等 ACK（设备每处理完一帧回 1 字节 0xA5），期间可响应 Terminate
+        for i := 1 to 20 do
         begin
-          if usb.ReadAck(100) then
+          if Terminated then
             Break;
-        end
-        else
-        begin
-          if sp.ReadAck(100) then
-            Break;
+          if FUseWinUsb then
+          begin
+            if usb.ReadAck(100) then
+              Break;
+          end
+          else
+          begin
+            if sp.ReadAck(100) then
+              Break;
+          end;
         end;
+        if Terminated then
+          Break;
       end;
-      if Terminated then
-        Break;
 
       if (GetTickCount - t0) >= 1000 then
       begin

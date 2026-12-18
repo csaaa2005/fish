@@ -1,10 +1,10 @@
 [Stats]
-EditorSecs=43
-DesignerSecs=21
+EditorSecs=648
+DesignerSecs=47
 InspectorSecs=1
-CompileSecs=1
-OtherSecs=51
+CompileSecs=14718
+OtherSecs=216
 StartTime=2026/12/16 13:26:47
 RealKeys=0
 EffectiveKeys=0
-DebugSecs=1
+DebugSecs=34104
