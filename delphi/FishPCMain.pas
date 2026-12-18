@@ -1,4 +1,4 @@
-﻿unit FishPCMain;
+unit FishPCMain;
 
 interface
 
@@ -16,7 +16,7 @@ const
   // 版本检查地址：返回 JSON，例如
   //   {"version": "0.2.0", "url": "https://.../download", "notes": "更新说明"}
   // 留空则点击“检测版本升级”只提示当前版本
-  UPDATE_URL = '';
+  UPDATE_URL = 'https://geektone.net/fish/version.json';
 
   // 截屏方式
   CAPMODE_LAST   = 0;   // 按上次保存的位置（240×240）
