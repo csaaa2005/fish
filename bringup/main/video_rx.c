@@ -4,11 +4,18 @@
  * 状态机：SYNC（找 "FISH"）→ HEADER（18 字节）→ PAYLOAD（len 字节）→ 解码 → ACK
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_heap_caps.h"
+#include "esp_system.h"
+
+#include "fish_version.h"
+#include "fish_ota.h"
 
 #include "video_proto.h"
 #include "video_stream.h"
@@ -36,6 +43,7 @@ static uint16_t s_w = 0;
 static uint16_t s_h = 0;
 static uint32_t s_frames = 0;
 static uint32_t s_errors = 0;
+static bool s_ota_reboot = false;
 
 static const uint8_t s_magic[4] = { 'F', 'I', 'S', 'H' };
 
@@ -128,8 +136,47 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                             wifi_prov_format_ap_list(buf, 2048);
                             s_writer(buf, strlen(buf));
                         }
+                    } else if (s_need == 3 && memcmp(s_payload, "VER", 3) == 0) {
+                        /* 查询固件版本 */
+                        char vbuf[64];
+                        snprintf(vbuf, sizeof(vbuf), "FISHVER " FISH_FW_VERSION "\n#END\n");
+                        if (s_writer != NULL) {
+                            s_writer(vbuf, strlen(vbuf));
+                        }
+                    } else if (s_need > 10 && memcmp(s_payload, "OTA_BEGIN ", 10) == 0) {
+                        /* 开始 OTA：payload = "OTA_BEGIN <总字节数>" */
+                        char tbuf[32];
+                        size_t n = s_need - 10;
+                        bool ok = false;
+                        if (n > sizeof(tbuf) - 1) {
+                            n = sizeof(tbuf) - 1;
+                        }
+                        memcpy(tbuf, s_payload + 10, n);
+                        tbuf[n] = '\0';
+                        if (n > 0) {
+                            ok = fish_ota_begin((uint32_t)strtoul(tbuf, NULL, 10));
+                        }
+                        const char *r = ok ? "OTAOK\n#END\n" : "OTAERR\n#END\n";
+                        if (s_writer != NULL) {
+                            s_writer(r, strlen(r));
+                        }
+                    } else if (s_need == 7 && memcmp(s_payload, "OTA_END", 7) == 0) {
+                        /* 结束 OTA：校验并切换启动分区，ACK 后重启 */
+                        bool ok = fish_ota_finish();
+                        const char *r = ok ? "OTAOK\n#END\n" : "OTAERR\n#END\n";
+                        if (s_writer != NULL) {
+                            s_writer(r, strlen(r));
+                        }
+                        if (ok) {
+                            s_ota_reboot = true;
+                        }
                     } else if (!wifi_prov_handle_cfg(s_payload, s_need)) {
                         /* WiFi 配网文本（SSID=...\nPASS=...） */
+                        s_errors++;
+                    }
+                } else if (s_type == VPROTO_TYPE_OTA) {
+                    /* OTA 固件分片 */
+                    if (!fish_ota_write(s_payload, s_need)) {
                         s_errors++;
                     }
                 }
@@ -139,6 +186,12 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                 s_state = ST_SYNC;
                 s_sync_pos = 0;
                 s_hdr_pos = 0;
+
+                if (s_ota_reboot) {
+                    s_ota_reboot = false;
+                    vTaskDelay(pdMS_TO_TICKS(200));
+                    esp_restart();
+                }
             }
             break;
 

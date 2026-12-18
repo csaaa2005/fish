@@ -32,6 +32,8 @@ extern "C" {
 #define VPROTO_TYPE_RAW565  2
 /* 文本配置帧（WiFi 配网）：payload = "SSID=xxx\nPASS=yyy" */
 #define VPROTO_TYPE_CFG     3
+/* OTA 固件分片：payload = 固件 bin 的连续字节（见 fish_ota.h） */
+#define VPROTO_TYPE_OTA     4
 
 /* 设备 → PC 的流控应答：每显示完一帧回 1 字节 ACK，PC 收到后再发下一帧 */
 #define VPROTO_ACK          0xA5

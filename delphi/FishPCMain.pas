@@ -1,9 +1,9 @@
-unit FishPCMain;
+﻿unit FishPCMain;
 
 interface
 
 uses
-  Winapi.Windows, Winapi.Messages, Winapi.WinInet, Winapi.MultiMon,
+  Winapi.Windows, Winapi.Messages, Winapi.WinInet, Winapi.MultiMon, Winapi.ShellAPI,
   System.SysUtils, System.Types, System.Classes, System.StrUtils, System.Win.Registry,
   System.IniFiles,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
@@ -103,7 +103,7 @@ type
     procedure BtnWifiClick(Sender: TObject);
     procedure BtnWifiScanClick(Sender: TObject);
     function SendCfgAndRead(const Payload: RawByteString; WaitResponse: Boolean;
-      out Resp: RawByteString): Boolean;
+      out Resp: RawByteString; FrameType: Byte = 3): Boolean;
     procedure MenuShowClick(Sender: TObject);
     procedure MenuToggleClick(Sender: TObject);
     procedure MenuExitClick(Sender: TObject);
@@ -1266,14 +1266,229 @@ begin
   ShowMain;
 end;
 
+function HttpGetRaw(const URL: string; out Data: RawByteString): Boolean;
+var
+  hInet, hUrl: HINTERNET;
+  buf: array[0..8191] of Byte;
+  n: DWORD;
+  s: RawByteString;
+  t: DWORD;
+begin
+  Result := False;
+  Data := '';
+  hInet := InternetOpen('FishPC', INTERNET_OPEN_TYPE_PRECONFIG, nil, nil, 0);
+  if hInet = nil then
+    Exit;
+  try
+    t := 10000;
+    InternetSetOption(hInet, INTERNET_OPTION_CONNECT_TIMEOUT, @t, SizeOf(t));
+    InternetSetOption(hInet, INTERNET_OPTION_RECEIVE_TIMEOUT, @t, SizeOf(t));
+    InternetSetOption(hInet, INTERNET_OPTION_SEND_TIMEOUT, @t, SizeOf(t));
+    hUrl := InternetOpenUrl(hInet, PChar(URL), nil, 0,
+      INTERNET_FLAG_RELOAD or INTERNET_FLAG_NO_CACHE_WRITE, 0);
+    if hUrl = nil then
+      Exit;
+    try
+      while InternetReadFile(hUrl, @buf[0], SizeOf(buf), n) and (n > 0) do
+      begin
+        SetLength(s, Length(s) + Integer(n));
+        Move(buf[0], s[Length(s) - Integer(n) + 1], n);
+      end;
+      Data := s;
+      Result := True;
+    finally
+      InternetCloseHandle(hUrl);
+    end;
+  finally
+    InternetCloseHandle(hInet);
+  end;
+end;
+
+function GetTempDir: string;
+var
+  buf: array[0..MAX_PATH - 1] of Char;
+begin
+  Result := '';
+  if GetTempPath(MAX_PATH, @buf[0]) > 0 then
+    Result := IncludeTrailingPathDelimiter(string(buf));
+end;
+
+procedure DeleteDirTree(const Dir: string);
+var
+  rec: TSearchRec;
+  d: string;
+begin
+  d := IncludeTrailingPathDelimiter(Dir);
+  if FindFirst(d + '*.*', faAnyFile, rec) = 0 then
+  begin
+    repeat
+      if (rec.Name <> '.') and (rec.Name <> '..') then
+      begin
+        if (rec.Attr and faDirectory) <> 0 then
+          DeleteDirTree(d + rec.Name)
+        else
+          DeleteFile(d + rec.Name);
+      end;
+    until FindNext(rec) <> 0;
+    FindClose(rec);
+  end;
+  RemoveDir(d);
+end;
+
+function ExtractFwVersion(const Resp: RawByteString): string;
+var
+  s: string;
+  p, q: Integer;
+begin
+  Result := '';
+  s := string(AnsiString(Resp));
+  p := Pos('FISHVER ', s);
+  if p = 0 then
+    Exit;
+  p := p + 8;
+  q := p;
+  while (q <= Length(s)) and (s[q] > ' ') do
+    Inc(q);
+  Result := Copy(s, p, q - p);
+end;
+
 procedure TFormMain.BtnUpdateClick(Sender: TObject);
 var
-  json, latest, url, notes, msg: string;
+  json, fwVer, fwUrl, fwNotes, appVer, appNotes, appFilesUrl, appBase: string;
+  curFw: string;
+
+  function QueryFw: string;
+  var
+    r: RawByteString;
+  begin
+    Result := '';
+    if FStream <> nil then
+      Exit;
+    if SendCfgAndRead('VER', True, r) then
+      Result := ExtractFwVersion(r);
+  end;
+
+  function DoFirmware: Boolean;
+  const
+    CHUNK = 65536;
+  var
+    bin, r, cmd: RawByteString;
+    off, len: Integer;
+  begin
+    Result := False;
+    if not HttpGetRaw(fwUrl, bin) then
+    begin
+      ShowMessage(T('固件下载失败', 'Firmware download failed'));
+      Exit;
+    end;
+    if Length(bin) = 0 then
+      Exit;
+    cmd := 'OTA_BEGIN ' + IntToStr(Length(bin));
+    if (not SendCfgAndRead(cmd, True, r)) or (Pos('OTAOK', string(r)) = 0) then
+    begin
+      ShowMessage(T('设备开始 OTA 失败', 'Device OTA begin failed'));
+      Exit;
+    end;
+    off := 1;
+    while off <= Length(bin) do
+    begin
+      len := Length(bin) - off + 1;
+      if len > CHUNK then
+        len := CHUNK;
+      if not SendCfgAndRead(Copy(bin, off, len), False, r, 4) then
+      begin
+        ShowMessage(T('固件传输失败', 'Firmware transfer failed'));
+        Exit;
+      end;
+      off := off + len;
+    end;
+    if (not SendCfgAndRead('OTA_END', True, r)) or (Pos('OTAOK', string(r)) = 0) then
+    begin
+      ShowMessage(T('设备结束 OTA 失败', 'Device OTA end failed'));
+      Exit;
+    end;
+    Result := True;
+  end;
+
+  procedure DoAppUpdate;
+  var
+    listTxt: string;
+    lines: TStringList;
+    i, pp: Integer;
+    name, url, fname, tmpDir, appDir, updater: string;
+    data: RawByteString;
+    fs: TFileStream;
+  begin
+    if not HttpGetText(appFilesUrl, listTxt) then
+    begin
+      ShowMessage(T('下载文件列表失败', 'Failed to fetch file list'));
+      Exit;
+    end;
+    tmpDir := GetTempDir + 'FishPC_update';
+    if DirectoryExists(tmpDir) then
+      DeleteDirTree(tmpDir);
+    ForceDirectories(tmpDir);
+    lines := TStringList.Create;
+    try
+      lines.Text := listTxt;
+      for i := 0 to lines.Count - 1 do
+      begin
+        name := Trim(lines[i]);
+        if name = '' then
+          Continue;
+        pp := Pos('|', name);
+        if pp > 0 then
+        begin
+          url := Copy(name, pp + 1, MaxInt);
+          name := Copy(name, 1, pp - 1);
+        end
+        else
+          url := appBase + name;
+        fname := StringReplace(name, '/', '\', [rfReplaceAll]);
+        ForceDirectories(ExtractFilePath(IncludeTrailingPathDelimiter(tmpDir) + fname));
+        if not HttpGetRaw(url, data) then
+        begin
+          ShowMessage(T('下载失败: ', 'Download failed: ') + name);
+          Exit;
+        end;
+        if Length(data) > 0 then
+        begin
+          fs := TFileStream.Create(IncludeTrailingPathDelimiter(tmpDir) + fname, fmCreate);
+          try
+            fs.WriteBuffer(data[1], Length(data));
+          finally
+            fs.Free;
+          end;
+        end;
+      end;
+    finally
+      lines.Free;
+    end;
+    appDir := ExtractFilePath(ParamStr(0));
+    updater := appDir + 'FishPCUpdater.exe';
+    if not FileExists(updater) then
+    begin
+      ShowMessage(T('缺少 FishPCUpdater.exe，无法自动更新', 'FishPCUpdater.exe not found'));
+      Exit;
+    end;
+    ShellExecute(0, 'open', PChar(updater),
+      PChar('"' + tmpDir + '" "' + appDir + '" ' + IntToStr(GetCurrentProcessId)),
+      nil, SW_SHOWNORMAL);
+    FExiting := True;
+    Close;
+  end;
+
 begin
   if UPDATE_URL = '' then
   begin
     ShowMessage(T('当前版本 v', 'Version v') + APP_VERSION + #13#10#13#10 +
       T('未配置更新地址（UPDATE_URL 为空）', 'UPDATE_URL is not configured'));
+    Exit;
+  end;
+
+  if FStream <> nil then
+  begin
+    ShowMessage(T('请先停止截屏再检查升级', 'Stop streaming before checking updates'));
     Exit;
   end;
 
@@ -1283,23 +1498,55 @@ begin
     Exit;
   end;
 
-  latest := JsonStringValue(json, 'version');
-  url := JsonStringValue(json, 'url');
-  notes := JsonStringValue(json, 'notes');
+  fwVer := JsonStringValue(json, 'fw_version');
+  fwUrl := JsonStringValue(json, 'fw_url');
+  fwNotes := JsonStringValue(json, 'fw_notes');
+  appVer := JsonStringValue(json, 'app_version');
+  appNotes := JsonStringValue(json, 'app_notes');
+  appFilesUrl := JsonStringValue(json, 'app_files');
+  appBase := JsonStringValue(json, 'app_base');
 
-  if (latest <> '') and (VersionCmp(latest, APP_VERSION) > 0) then
+  // 1) 固件升级（通过 USB 查询版本并推送；升级完设备重启）
+  if (fwVer <> '') and (fwUrl <> '') then
   begin
-    msg := T('发现新版本 v', 'New version v') + latest + T('（当前 v', ' (current v') + APP_VERSION + T('）', ')');
-    if notes <> '' then
-      msg := msg + #13#10#13#10 + notes;
-    if url <> '' then
-      msg := msg + #13#10#13#10 + T('下载地址：', 'Download: ') + #13#10 + url;
-    ShowMessage(msg);
+    curFw := QueryFw;
+    if curFw = '' then
+    begin
+      ShowMessage(T('未找到设备（USB），跳过固件升级', 'No device found (USB), firmware update skipped'));
+    end
+    else if VersionCmp(fwVer, curFw) > 0 then
+    begin
+      if MessageDlg(T('发现新固件 v', 'New firmware v') + fwVer +
+        T('（当前 v', ' (current v') + curFw + T('）', ')') + #13#10#13#10 +
+        fwNotes + #13#10#13#10 + T('立即升级？', 'Update now?'),
+        mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+      begin
+        if DoFirmware then
+          ShowMessage(T('固件已升级，设备正在重启', 'Firmware updated, device rebooting'))
+        else
+          Exit;
+      end;
+    end;
+  end;
+
+  // 2) App 升级：下载文件列表 → 下载到临时目录 → 启动升级进程 → 本进程退出
+  if (appVer <> '') and (appFilesUrl <> '') and
+    (VersionCmp(appVer, APP_VERSION) > 0) then
+  begin
+    if MessageDlg(T('发现新版本 v', 'New version v') + appVer +
+      T('（当前 v', ' (current v') + APP_VERSION + T('）', ')') + #13#10#13#10 +
+      appNotes + #13#10#13#10 + T('下载并更新？', 'Download and update?'),
+      mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+    begin
+      DoAppUpdate;
+      Exit;
+    end;
   end
   else
+  begin
     ShowMessage(T('当前已是最新版本 v', 'Already up to date, v') + APP_VERSION);
+  end;
 end;
-
 function RawContains(const S, Sub: RawByteString): Boolean;
 var
   i, j: Integer;
@@ -1357,7 +1604,7 @@ begin
 end;
 
 function TFormMain.SendCfgAndRead(const Payload: RawByteString; WaitResponse: Boolean;
-  out Resp: RawByteString): Boolean;
+  out Resp: RawByteString; FrameType: Byte): Boolean;
 var
   b: RawByteString;
   h: array[0..17] of Byte;
@@ -1386,7 +1633,7 @@ begin
   h[2] := Ord('S');
   h[3] := Ord('H');
   h[4] := 1;    // version
-  h[5] := 3;    // type = 配置帧
+  h[5] := FrameType;    // 3 = 配置帧 / 4 = OTA 固件数据
   v := Cardinal(Length(b));
   for i := 0 to 3 do
     h[14 + i] := Byte((v shr (i * 8)) and $FF);

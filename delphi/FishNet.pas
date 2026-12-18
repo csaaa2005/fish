@@ -10,6 +10,7 @@ type
     Name: string;
     IP: string;
     Port: Integer;
+    FWVersion: string;
   end;
   TWifiDeviceArray = array of TWifiDevice;
 
@@ -101,11 +102,11 @@ var
   tv: TTimeVal;
   opt: Integer;
   txt: string;
-  name, ip: string;
+  name, ip, fwv: string;
   port: Integer;
   msg: RawByteString;
 
-  procedure AddDevice(const AName, AIP: string; APort: Integer);
+  procedure AddDevice(const AName, AIP: string; APort: Integer; const AFW: string);
   var
     j: Integer;
   begin
@@ -116,6 +117,7 @@ var
     Result[High(Result)].Name := AName;
     Result[High(Result)].IP := AIP;
     Result[High(Result)].Port := APort;
+    Result[High(Result)].FWVersion := AFW;
   end;
 
 begin
@@ -163,13 +165,14 @@ begin
             name := WordAt(txt, 1);
             ip := WordAt(txt, 2);
             port := StrToIntDef(WordAt(txt, 3), 0);
+            fwv := WordAt(txt, 4);
             if (ip = '') or (ip = '0.0.0.0') then
             begin
               Move(from, fromSin, SizeOf(fromSin));
               ip := string(AnsiString(PAnsiChar(inet_ntoa(fromSin.sin_addr))));
             end;
             if (port > 0) and (port < 65536) then
-              AddDevice(name, ip, port);
+              AddDevice(name, ip, port, fwv);
           end;
         end;
       end;

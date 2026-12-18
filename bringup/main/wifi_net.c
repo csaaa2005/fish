@@ -23,6 +23,7 @@
 #include "video_proto.h"
 #include "video_stream.h"
 #include "wifi_prov.h"
+#include "fish_version.h"
 #include "wifi_net.h"
 
 #define NET_UDP_PORT      7000
@@ -217,8 +218,8 @@ static void wifi_net_task(void *arg)
                 buf[n] = 0;
                 if (n >= 4 && memcmp(buf, "FISH", 4) == 0) {
                     char resp[96];
-                    snprintf(resp, sizeof(resp), "FISHDEV %s %s %d\n",
-                             NET_DEV_NAME, wifi_prov_ip(), NET_TCP_PORT);
+                    snprintf(resp, sizeof(resp), "FISHDEV %s %s %d %s\n",
+                             NET_DEV_NAME, wifi_prov_ip(), NET_TCP_PORT, FISH_FW_VERSION);
                     sendto(udp, resp, strlen(resp), 0,
                            (struct sockaddr *)&from, fl);
                     printf("wifi_net: discover from %s\n", inet_ntoa(from.sin_addr));
