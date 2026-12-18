@@ -170,7 +170,7 @@ begin
       for i := 0 to High(devs) do
       begin
         link := TTcpLink.Create;
-        if link.Connect(devs[i].IP, devs[i].Port, 3000) then
+        if link.Open(devs[i].IP, devs[i].Port, 3000) then
           FLinks.Add(link)
         else
           link.Free;

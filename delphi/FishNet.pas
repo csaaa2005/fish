@@ -26,7 +26,7 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    function Connect(const AIP: string; APort: Integer; TimeoutMs: Integer): Boolean;
+    function Open(const AIP: string; APort: Integer; TimeoutMs: Integer): Boolean;
     procedure Close;
     function Write(const Buf; Count: Integer): Boolean;
     function ReadAck(TimeoutMs: Integer): Boolean;
@@ -204,7 +204,7 @@ begin
   end;
 end;
 
-function TTcpLink.Connect(const AIP: string; APort: Integer; TimeoutMs: Integer): Boolean;
+function TTcpLink.Open(const AIP: string; APort: Integer; TimeoutMs: Integer): Boolean;
 var
   sin: TSockAddrIn;
   sa: TSockAddr;
@@ -235,7 +235,7 @@ begin
   nonblock := 1;
   ioctlsocket(FSocket, FIONBIO, nonblock);
 
-  r := connect(FSocket, sa, SizeOf(sa));
+  r := Winapi.Winsock2.connect(FSocket, sa, SizeOf(sa));
   if r <> 0 then
   begin
     if WSAGetLastError <> WSAEWOULDBLOCK then
