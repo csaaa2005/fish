@@ -1,4 +1,4 @@
-﻿unit FishNet;
+unit FishNet;
 
 interface
 
@@ -228,7 +228,7 @@ begin
   FillChar(sin, SizeOf(sin), 0);
   sin.sin_family := AF_INET;
   sin.sin_port := htons(APort);
-  sin.sin_addr.S_addr := inet_addr(AnsiString(AIP));
+  sin.sin_addr.S_addr := inet_addr(PAnsiChar(AnsiString(AIP)));
   FillChar(sa, SizeOf(sa), 0);
   Move(sin, sa, SizeOf(sa));
 
