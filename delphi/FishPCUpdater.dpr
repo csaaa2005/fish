@@ -1,4 +1,4 @@
-﻿program FishPCUpdater;
+program FishPCUpdater;
 
 {$APPTYPE CONSOLE}
 
@@ -13,7 +13,7 @@ var
 begin
   p := IncludeTrailingPathDelimiter(SrcDir);
   d := IncludeTrailingPathDelimiter(DstDir);
-  if FindFirst(p + '*.*', faAnyFile, rec) = 0 then
+  if System.SysUtils.FindFirst(p + '*.*', faAnyFile, rec) = 0 then
   begin
     repeat
       if (rec.Name <> '.') and (rec.Name <> '..') then
@@ -27,8 +27,8 @@ begin
         else
           CopyFile(PChar(p + name), PChar(d + name), False);
       end;
-    until FindNext(rec) <> 0;
-    FindClose(rec);
+    until System.SysUtils.FindNext(rec) <> 0;
+    System.SysUtils.FindClose(rec);
   end;
 end;
 

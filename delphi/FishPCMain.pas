@@ -1319,7 +1319,7 @@ var
   d: string;
 begin
   d := IncludeTrailingPathDelimiter(Dir);
-  if FindFirst(d + '*.*', faAnyFile, rec) = 0 then
+  if System.SysUtils.FindFirst(d + '*.*', faAnyFile, rec) = 0 then
   begin
     repeat
       if (rec.Name <> '.') and (rec.Name <> '..') then
@@ -1329,8 +1329,8 @@ begin
         else
           DeleteFile(d + rec.Name);
       end;
-    until FindNext(rec) <> 0;
-    FindClose(rec);
+    until System.SysUtils.FindNext(rec) <> 0;
+    System.SysUtils.FindClose(rec);
   end;
   RemoveDir(d);
 end;

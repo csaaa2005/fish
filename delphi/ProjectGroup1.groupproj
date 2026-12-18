@@ -1,0 +1,48 @@
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <PropertyGroup>
+        <ProjectGuid>{9E79636E-75D4-4C0B-A341-B9EB98BF6411}</ProjectGuid>
+    </PropertyGroup>
+    <ItemGroup>
+        <Projects Include="FishPC.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="FishPCUpdater.dproj">
+            <Dependencies/>
+        </Projects>
+    </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>Default.Personality.12</Borland.Personality>
+        <Borland.ProjectType/>
+        <BorlandProject>
+            <Default.Personality/>
+        </BorlandProject>
+    </ProjectExtensions>
+    <Target Name="FishPC">
+        <MSBuild Projects="FishPC.dproj"/>
+    </Target>
+    <Target Name="FishPC:Clean">
+        <MSBuild Projects="FishPC.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="FishPC:Make">
+        <MSBuild Projects="FishPC.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="FishPCUpdater">
+        <MSBuild Projects="FishPCUpdater.dproj"/>
+    </Target>
+    <Target Name="FishPCUpdater:Clean">
+        <MSBuild Projects="FishPCUpdater.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="FishPCUpdater:Make">
+        <MSBuild Projects="FishPCUpdater.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Build">
+        <CallTarget Targets="FishPC;FishPCUpdater"/>
+    </Target>
+    <Target Name="Clean">
+        <CallTarget Targets="FishPC:Clean;FishPCUpdater:Clean"/>
+    </Target>
+    <Target Name="Make">
+        <CallTarget Targets="FishPC:Make;FishPCUpdater:Make"/>
+    </Target>
+    <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
+</Project>
