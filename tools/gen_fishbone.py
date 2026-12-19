@@ -191,16 +191,14 @@ def write_pack(parts, bin_path, c_path, h_path):
         records.append(rec)
         blob += data
         off += len(data)
+    # 完整包 = 包头 + 部件表 + alpha 数据（bin 和 C 数组用同一份）
+    header = b"FBON" + struct.pack("<HHHH", 1, len(names), 0, 0)
+    data_all = header + b"".join(records) + bytes(blob)
     with open(bin_path, "wb") as f:
-        f.write(b"FBON")
-        f.write(struct.pack("<HHHH", 1, len(names), 0, 0))
-        for r in records:
-            f.write(r)
-        f.write(bytes(blob))
+        f.write(data_all)
 
     # C 数组
     arr = []
-    data_all = bytes(blob)
     for i in range(0, len(data_all), 16):
         arr.append("    " + ", ".join("0x%02X" % b for b in data_all[i:i + 16]) + ",")
     c = []
