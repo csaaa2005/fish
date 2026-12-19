@@ -146,6 +146,51 @@ static uint16_t fade565(uint16_t c, unsigned a)
                       ((c & 31) * a / 255));
 }
 
+static uint16_t rgb565(unsigned r, unsigned g, unsigned b)
+{
+    return (uint16_t)(((r & 248) << 8) | ((g & 252) << 3) | (b >> 3));
+}
+
+/* 鱼食（上游 scene_objects.cpp morsel() 的 stage 3） */
+static void draw_food(uint16_t *fb)
+{
+    static const uint8_t stencil[4][7] = {
+        {0x1c, 0x3e, 0x7f, 0x7f, 0x7f, 0x3e, 0x1c},
+        {0x03, 0x0f, 0x1f, 0x3e, 0x7c, 0x78, 0x60},
+        {0x1f, 0x3f, 0x70, 0x60, 0x60, 0x73, 0x3e},
+        {0x08, 0x1c, 0x3e, 0x7f, 0x3e, 0x1c, 0x08},
+    };
+    for (int i = 0; i < LEGACY_FOODS; i++) {
+        const legacy_food_t *fd = &s_food[i];
+        if (!fd->live) {
+            continue;
+        }
+        uint16_t ink;
+        switch (fd->kind) {
+        case 0: ink = rgb565(255, 195, 61); break;
+        case 1: ink = rgb565(113, 246, 107); break;
+        case 2: ink = rgb565(255, 111, 116); break;
+        default: ink = rgb565(162, 145, 255); break;
+        }
+        const uint16_t fill = fade565(ink, 205);
+        const int x = (int)fd->x, y = (int)fd->y;
+        for (int row = 0; row < 7; row++) {
+            const unsigned band = stencil[fd->kind][row];
+            for (int col = 0; col < 7; col++) {
+                const unsigned bit = 1u << col;
+                if (!(band & bit)) {
+                    continue;
+                }
+                const bool inner = row > 0 && row < 6 && col > 0 && col < 6 &&
+                                   (stencil[fd->kind][row - 1] & bit) &&
+                                   (stencil[fd->kind][row + 1] & bit) &&
+                                   (band & (bit >> 1)) && (band & (bit << 1));
+                put_px(fb, x + col - 3, y + row - 3, inner ? fill : ink);
+            }
+        }
+    }
+}
+
 static void put_px(uint16_t *fb, int x, int y, uint16_t color)
 {
     if ((unsigned)x < LW && (unsigned)y < LH) {
@@ -782,6 +827,7 @@ static void legacy_task(void *arg)
         for (int i = 0; i < LEGACY_MAX; i++) {
             draw_fish(fb, &s_fish[i]);
         }
+        draw_food(fb);
         lcd_flush();
     }
 }
