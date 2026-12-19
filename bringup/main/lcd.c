@@ -23,6 +23,8 @@
 #include "lcd.h"
 
 /* ---------------- 内部状态 ---------------- */
+#define LCD_Y_OFFSET 80   /* 镜像时面板 y 偏移（RamShift） */
+
 static spi_device_handle_t lcd;
 static uint16_t *frame[2] = { NULL, NULL };   /* 双缓冲，都在 PSRAM */
 static int fill_idx = 0;                      /* 当前用来填的缓冲编号 */
@@ -249,7 +251,8 @@ bool lcd_init(void)
     lcd_cmd(0x29);                    /* Display On */
 
     /* 整屏窗口只设一次：0,0 - 239,239；之后 DC 保持高，连续发像素即可（指针自动回绕） */
-    lcd_set_window(0, 0, LCD_W - 1, LCD_H - 1);
+    /* 镜像（MADCTL 0x80）时可见区整体下移 80 行（参考用户 STM32 工程 RamShift=80） */
+    lcd_set_window(0, LCD_Y_OFFSET, LCD_W - 1, LCD_Y_OFFSET + LCD_H - 1);
     gpio_set_level(LCD_DC, 1);
 
     /* 启动后台发送任务 */
