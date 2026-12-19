@@ -191,6 +191,7 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (sscanf(tbuf, "GETSPR %d", &fs) == 1 && fs >= 0 && fs < 16) {
                             char *sbuf = (char *)s_payload;
                             int slen = fish_legacy_format_sprite((uint8_t)fs, sbuf, 8192);
+                            printf("fish: GETSPR slot=%d slen=%d\n", fs, slen);
                             if (slen > 0) {
                                 if (s_writer != NULL) s_writer(sbuf, (size_t)slen);
                             } else if (s_writer != NULL) {
