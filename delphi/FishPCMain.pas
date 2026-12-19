@@ -8,7 +8,7 @@ uses
   System.IniFiles,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
-  FishStream, FishFrame, FishCapture, FishLang, FishSerial, FishWinUsb, FishWlan, FishPaint;
+  FishStream, FishFrame, FishCapture, FishLang, FishSerial, FishWinUsb, FishWlan, FishPaint, FishAsr;
 
 const
   APP_TITLE = 'Fish 副屏';
@@ -81,6 +81,7 @@ type
     FchkMic: TCheckBox;
     FEdMicTh: TEdit;
     FbtnMic: TButton;
+    FbtnAsr: TButton;
     FbtnFishList: TButton;
     FbtnFishDel: TButton;
     FFishSlots: array of Integer;
@@ -130,6 +131,7 @@ type
     procedure BtnFishEditClick(Sender: TObject);
     procedure BtnFishFormClick(Sender: TObject);
     procedure BtnMicClick(Sender: TObject);
+    procedure BtnAsrClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -689,6 +691,13 @@ begin
   FbtnMic.Top := 90;
   FbtnMic.Width := 50;
   FbtnMic.OnClick := BtnMicClick;
+  FbtnAsr := TButton.Create(Self);
+  FbtnAsr.Parent := gb;
+  FbtnAsr.Caption := T('联网…', 'ASR…');
+  FbtnAsr.Left := 374;
+  FbtnAsr.Top := 90;
+  FbtnAsr.Width := 50;
+  FbtnAsr.OnClick := BtnAsrClick;
   FLstFish := TListBox.Create(Self);
   FLstFish.Parent := gb;
   FLstFish.Left := 12;
@@ -1596,6 +1605,47 @@ begin
   end
   else
     FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
+procedure TFormMain.BtnAsrClick(Sender: TObject);
+var
+  resp: RawByteString;
+  raw, cfg: string;
+  f: TFishAsrForm;
+  payload: RawByteString;
+  e: Integer;
+begin
+  cfg := '';
+  if SendCfgAndRead('ASRGET', True, resp) then
+  begin
+    raw := UTF8ToString(resp);
+    if Copy(raw, 1, 4) = 'ASR ' then
+    begin
+      e := Pos(#10, raw);
+      if e > 5 then
+        cfg := Trim(Copy(raw, 5, e - 5))
+      else
+        cfg := Trim(Copy(raw, 5, Length(raw) - 4));
+    end;
+  end;
+  f := TFishAsrForm.Create(Self);
+  try
+    if cfg <> '' then
+      f.LoadFromConfig(cfg);
+    if f.ShowModal = mrOk then
+    begin
+      payload := 'ASRCFG ';
+      payload := payload + RawByteString(UTF8Encode(f.CfgString));
+      if SendCfgAndRead(payload, True, resp) and (Pos('ASRCFGOK', string(resp)) > 0) then
+      begin
+        SendCfgAndRead('ASREN ' + IntToStr(Ord(f.Enabled)), True, resp);
+        FStatusBar.SimpleText := T('语音识别配置已发送', 'ASR config sent');
+      end
+      else
+        FStatusBar.SimpleText := T('语音识别配置发送失败', 'ASR config failed');
+    end;
+  finally
+    f.Free;
+  end;
 end;
 procedure TFormMain.BtnMicClick(Sender: TObject);
 var

@@ -18,6 +18,7 @@
 #include "fish_ota.h"
 #include "fish_legacy.h"
 #include "mic.h"
+#include "asr.h"
 
 #include "video_proto.h"
 #include "video_stream.h"
@@ -184,6 +185,28 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (s_writer != NULL) {
                             s_writer(r, strlen(r));
                         }
+                    } else if (s_need == 6 && memcmp(s_payload, "ASRGET", 6) == 0) {
+                        char *obuf = (char *)s_payload;
+                        char cfg[700];
+                        asr_format_config(cfg, sizeof(cfg));
+                        int n = snprintf(obuf, 1024, "ASR %s\n#END\n", cfg);
+                        if (s_writer != NULL) s_writer(obuf, (size_t)n);
+                    } else if (s_need > 7 && memcmp(s_payload, "ASRCFG ", 7) == 0) {
+                        char tbuf[700];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = s_need > 7 && asr_set_config(tbuf + 7);
+                        const char *r = ok ? "ASRCFGOK\n#END\n" : "ASRCFGERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
+                    } else if (s_need > 6 && memcmp(s_payload, "ASREN ", 6) == 0) {
+                        int en = -1;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "ASREN %d", &en) == 1);
+                        if (ok) asr_set_enabled(en != 0);
+                        const char *r = ok ? "ASRENOK\n#END\n" : "ASRENERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
                     } else if (s_need > 4 && memcmp(s_payload, "MIC ", 4) == 0) {
                         int en = -1;
                         char tbuf[12];

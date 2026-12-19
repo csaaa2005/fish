@@ -33,6 +33,7 @@
 #include "fish_anim.h"
 #include "fish_legacy.h"
 #include "mic.h"
+#include "asr.h"
 
 /*
  * 上电时按住 SET 键（GPIO4）→ 调试模式：USB Serial/JTAG（有 COM 口和日志）
@@ -140,6 +141,8 @@ void app_main(void)
         fish_legacy_start();
         /* PDM 麦克风声控：大声受惊，久静睡觉 */
         mic_start();
+        /* 联网语音识别（可选）：参数由 PC app 配置 */
+        asr_start();
     }
 
     /* 按键菜单 */

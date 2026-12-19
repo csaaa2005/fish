@@ -14,6 +14,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -24,9 +25,11 @@
 #include "driver/i2s_common.h"
 #include "esp_err.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
 
 #include "mic.h"
 #include "fish_legacy.h"
+#include "asr.h"
 
 #define MIC_GPIO_CLK      GPIO_NUM_38
 #define MIC_GPIO_DIN      GPIO_NUM_39
@@ -35,6 +38,8 @@
 #define MIC_THRESH_DEF    900.0f       /* RMS 触发阈值 */
 #define MIC_QUIET_SEC     45           /* 无声音多少秒后睡觉 */
 #define MIC_COOLDOWN_MS   700          /* 两次受惊的最小间隔 */
+
+#define MIC_REC_MAX_SAMPLES  40000     /* 语音指令最多录 2.5 s */
 
 #define MIC_FFT_N         512
 #define MIC_BANDS         MIC_BAND_COUNT
@@ -50,6 +55,7 @@
 #define IMPULSE_RMS_FRAC    0.25f      /* 且 RMS >= 阈值 * 0.25 */
 
 static i2s_chan_handle_t s_rx = NULL;
+static int16_t *s_rec_buf = NULL;
 static volatile bool s_enabled = true;
 static volatile float s_thresh = MIC_THRESH_DEF;
 static volatile bool s_music = false;
@@ -211,6 +217,9 @@ static void mic_task(void *arg)
     uint32_t last_log_ms = 0;
     uint32_t last_trigger_ms = 0;
     uint32_t sustain_ms = 0, gap_ms = 0, quiet_ms = 0;
+    bool rec_active = false;
+    int rec_n = 0;
+    uint32_t rec_silence_ms = 0;
 
     for (;;) {
         size_t got = 0;
@@ -275,7 +284,8 @@ static void mic_task(void *arg)
         /* 拍手/敲击：尖锐脉冲（峰值/RMS 很大） */
         const bool impulse = (rms >= s_thresh * IMPULSE_RMS_FRAC) && (crest >= IMPULSE_CREST);
         const bool loud = (rms >= trigger);
-        if (s_enabled && (impulse || (loud && !s_music)) &&
+        const bool asr_on = asr_enabled();
+        if (s_enabled && (impulse || (loud && !s_music && !asr_on)) &&
             (now - last_trigger_ms) > MIC_COOLDOWN_MS) {
             last_trigger_ms = now;
             last_loud_ms = now;
@@ -292,6 +302,37 @@ static void mic_task(void *arg)
             }
         }
 
+        /* 联网语音识别：录下说话（0.5 s 静音结束，最长 2.5 s）→ 提交到 asr 任务 */
+        if (asr_on && s_rec_buf != NULL) {
+            const bool voice_act = (rms >= s_thresh * 0.30f) && !s_music;
+            if (!rec_active && voice_act && crest < IMPULSE_CREST) {
+                rec_active = true;
+                rec_n = 0;
+                rec_silence_ms = 0;
+            }
+            if (rec_active) {
+                for (int i = 0; i < n && rec_n < MIC_REC_MAX_SAMPLES; i++) {
+                    float v = (float)buf[i] - mean;
+                    if (v > 32767.0f) v = 32767.0f;
+                    if (v < -32768.0f) v = -32768.0f;
+                    s_rec_buf[rec_n++] = (int16_t)v;
+                }
+                if (voice_act) {
+                    rec_silence_ms = 0;
+                } else {
+                    rec_silence_ms += 32;
+                }
+                if (rec_silence_ms >= 500 || rec_n >= MIC_REC_MAX_SAMPLES) {
+                    if (rec_n >= 1600) {   /* 至少 0.1 s 才提交 */
+                        asr_submit(s_rec_buf, rec_n);
+                        printf("mic: voice %d samples -> asr\n", rec_n);
+                    }
+                    rec_active = false;
+                }
+            }
+        } else if (rec_active) {
+            rec_active = false;
+        }
         /* 长时间安静 → 睡觉 */
         if (s_enabled && !fish_legacy_sleeping() && last_loud_ms != 0 &&
             (now - last_loud_ms) > MIC_QUIET_SEC * 1000u) {
@@ -343,6 +384,12 @@ bool mic_start(void)
         i2s_del_channel(s_rx);
         s_rx = NULL;
         return false;
+    }
+    if (s_rec_buf == NULL) {
+        s_rec_buf = (int16_t *)heap_caps_malloc(MIC_REC_MAX_SAMPLES * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (s_rec_buf == NULL) {
+            s_rec_buf = (int16_t *)malloc(MIC_REC_MAX_SAMPLES * 2);
+        }
     }
     printf("mic: PDM RX started (clk=%d din=%d rate=%d)\n",
            MIC_GPIO_CLK, MIC_GPIO_DIN, MIC_RATE);

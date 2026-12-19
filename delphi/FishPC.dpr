@@ -3,7 +3,8 @@
 uses
   Vcl.Forms,
   FishPCMain in 'FishPCMain.pas' {FormMain},
-  FishPaint in 'FishPaint.pas';
+  FishPaint in 'FishPaint.pas',
+  FishAsr in 'FishAsr.pas';
 
 {$R *.res}
 
