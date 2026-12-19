@@ -87,6 +87,7 @@ static bool s_sleep = false;
 static legacy_fish_t s_fish[LEGACY_MAX];
 static uint32_t s_next_id = 1;
 static bool s_started = false;
+static uint8_t s_form = 3;      /* 1 字符 / 2 轮廓 / 3 像素 */
 static uint8_t s_speed_level = 2;
 static const float s_speed_mult[5] = { 0.35f, 0.6f, 1.0f, 1.5f, 2.2f };
 
@@ -215,7 +216,7 @@ static void put_px(uint16_t *fb, int x, int y, uint16_t color)
 
 /* ---------------- 绘制（上游 render.cpp fish() 的移植） ---------------- */
 
-static void draw_fish(uint16_t *fb, const legacy_fish_t *f)
+static void draw_fish(uint16_t *fb, const legacy_fish_t *f, uint32_t now, int slot)
 {
     if (!f->used) {
         return;
@@ -254,6 +255,23 @@ static void draw_fish(uint16_t *fb, const legacy_fish_t *f)
 
     const unsigned frame = ((unsigned)(f->tail_phase * 4.0f / 6.2831853f)) & 3;
     const uint16_t *pixels = sp->sprites + frame * sp->width * sp->height;
+
+    /* 形态：1 字符 / 2 轮廓 / 3 像素（上游 render.cpp fish() 的 stage） */
+    const uint32_t phase = now / 125u + (uint32_t)slot * 3u;
+    const unsigned blink = phase % 12u;
+    const uint16_t ink = (sp->rarity == 1)
+                                 ? fade565(ramp[2], 179u + (blink < 6 ? blink : 11 - blink) * 14u)
+                                 : ramp[2];
+    const uint16_t accent = ramp[3];
+    uint16_t glyph_ink[6];
+    glyph_ink[0] = 0;
+    glyph_ink[1] = fade565(ink, 185);
+    glyph_ink[2] = fade565(accent, 196);
+    glyph_ink[3] = ink;
+    glyph_ink[4] = accent;
+    glyph_ink[5] = 0xf7ff;
+    const uint8_t *marks = sp->characters +
+        (frame + (f->facing_right ? 0u : 4u)) * ((unsigned)sp->width * sp->height / 2u);
 
     const float inv_size = 1.0f / body;
     const float inv_w = 1.0f / (float)sp->width;
@@ -296,18 +314,49 @@ static void draw_fish(uint16_t *fb, const legacy_fish_t *f)
             const int sy = (int)sample_y;
             /* 鲸鱼（5 号 利维坦GC巨鲸）上下方向反：垂直翻转采样 */
             const int syv = (f->species == 5) ? (sp->height - 1 - sy) : sy;
-            uint16_t color = pixels[syv * sp->width + sx];
-            if (color == 0) {
-                continue;
-            }
-            /* 色型替换（上游 stage 3） */
-            if (cw && color != 0xf7ff) {
-                for (unsigned shade = 0; shade < 5; shade++) {
-                    if (color == sp->colourways[0][shade]) {
-                        color = ramp[shade];
-                        break;
+            const int pidx = syv * sp->width + sx;
+            uint16_t color;
+            if (s_form == 1) {
+                /* 字符形态：4bit 字符图 → 6 色（0 透明） */
+                const uint8_t packed = marks[pidx >> 1];
+                const uint8_t nib = (uint8_t)((packed >> ((pidx & 1) ? 4 : 0)) & 15);
+                color = (nib < 6) ? glyph_ink[nib] : 0;
+            } else if (s_form == 2) {
+                /* 轮廓形态：边缘描线，内部只留稀疏闪烁 */
+                color = pixels[pidx];
+                if (color == 0) {
+                    continue;
+                }
+                const bool edge = (sx == 0) || (syv == 0) || (sx + 1 == sp->width) ||
+                                  (syv + 1 == sp->height) ||
+                                  pixels[pidx - 1] == 0 || pixels[pidx + 1] == 0 ||
+                                  pixels[pidx - sp->width] == 0 || pixels[pidx + sp->width] == 0;
+                if (color == 0xf7ff) {
+                    /* 白色（眼睛等）保留 */
+                } else if (edge) {
+                    color = (syv < sp->height / 2) ? ink : accent;
+                } else if (((pidx + phase * 3u) % 29u) == 0) {
+                    color = fade565(accent, 145);
+                } else {
+                    continue;
+                }
+            } else {
+                color = pixels[pidx];
+                if (color == 0) {
+                    continue;
+                }
+                /* 色型替换（上游 stage 3） */
+                if (cw && color != 0xf7ff) {
+                    for (unsigned shade = 0; shade < 5; shade++) {
+                        if (color == sp->colourways[0][shade]) {
+                            color = ramp[shade];
+                            break;
+                        }
                     }
                 }
+            }
+            if (color == 0) {
+                continue;
             }
             fb[y * LW + x] = swap16(color);
         }
@@ -593,6 +642,26 @@ static void load_roster(void)
 
 /* ---------------- 对外接口 ---------------- */
 
+bool fish_legacy_set_form(uint8_t form)
+{
+    if (form < 1 || form > 3) {
+        return false;
+    }
+    s_form = form;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "form", form);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    printf("fish: form=%u\n", (unsigned)form);
+    return true;
+}
+
+uint8_t fish_legacy_form(void)
+{
+    return s_form;
+}
 bool fish_legacy_set_speed(uint8_t level)
 {
     if (level > 4) {
@@ -1080,7 +1149,7 @@ static void legacy_task(void *arg)
         /* 布景：水面、海床、水草、气泡、颗粒（上游 render.cpp 的移植） */
         tank_scene_draw(fb, now_ms);
         for (int i = 0; i < LEGACY_MAX; i++) {
-            draw_fish(fb, &s_fish[i]);
+            draw_fish(fb, &s_fish[i], now_ms, i);
         }
         draw_food(fb);
         lcd_flush();
@@ -1096,6 +1165,17 @@ bool fish_legacy_start(void)
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         nvs_flash_erase();
         nvs_flash_init();
+    }
+    {
+        uint8_t fm = 3;
+        nvs_handle_t h;
+        if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+            size_t len = sizeof(fm);
+            nvs_get_u8(h, "form", &fm);
+            nvs_close(h);
+        }
+        if (fm < 1 || fm > 3) fm = 3;
+        s_form = fm;
     }
     load_speed();
     {

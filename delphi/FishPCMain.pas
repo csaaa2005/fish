@@ -76,6 +76,8 @@ type
     FbtnFishFeed: TButton;
     FbtnFishPaint: TButton;
     FbtnFishEdit: TButton;
+    FcbFishForm: TComboBox;
+    FbtnFishForm: TButton;
     FbtnFishList: TButton;
     FbtnFishDel: TButton;
     FFishSlots: array of Integer;
@@ -123,6 +125,7 @@ type
     procedure BtnFishFeedClick(Sender: TObject);
     procedure BtnFishPaintClick(Sender: TObject);
     procedure BtnFishEditClick(Sender: TObject);
+    procedure BtnFishFormClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -636,6 +639,30 @@ begin
   FbtnFishPaint.Top := 250;
   FbtnFishPaint.Width := 60;
   FbtnFishPaint.OnClick := BtnFishPaintClick;
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := T('形态', 'Form');
+  lbl.Left := 12;
+  lbl.Top := 96;
+
+  FcbFishForm := TComboBox.Create(Self);
+  FcbFishForm.Parent := gb;
+  FcbFishForm.Left := 54;
+  FcbFishForm.Top := 92;
+  FcbFishForm.Width := 80;
+  FcbFishForm.Style := csDropDownList;
+  FcbFishForm.Items.Add(T('字符', 'Characters'));
+  FcbFishForm.Items.Add(T('轮廓', 'Outline'));
+  FcbFishForm.Items.Add(T('像素', 'Pixels'));
+  FcbFishForm.ItemIndex := 2;
+
+  FbtnFishForm := TButton.Create(Self);
+  FbtnFishForm.Parent := gb;
+  FbtnFishForm.Caption := T('应用', 'Apply');
+  FbtnFishForm.Left := 142;
+  FbtnFishForm.Top := 90;
+  FbtnFishForm.Width := 50;
+  FbtnFishForm.OnClick := BtnFishFormClick;
   FLstFish := TListBox.Create(Self);
   FLstFish.Parent := gb;
   FLstFish.Left := 12;
@@ -1540,6 +1567,22 @@ begin
       FStatusBar.SimpleText := T('区域已设置：', 'Region set: ') + FcbFishRegion.Items[rg]
     else
       FStatusBar.SimpleText := T('设置区域失败', 'Set region failed');
+  end
+  else
+    FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
+procedure TFormMain.BtnFishFormClick(Sender: TObject);
+var
+  fm: Integer;
+  resp: RawByteString;
+begin
+  fm := FcbFishForm.ItemIndex + 1;
+  if SendCfgAndRead(AnsiString(Format('FORM %d', [fm])), True, resp) then
+  begin
+    if Pos('FORMOK', string(resp)) > 0 then
+      FStatusBar.SimpleText := T('形态已设置：', 'Form set: ') + FcbFishForm.Items[FcbFishForm.ItemIndex]
+    else
+      FStatusBar.SimpleText := T('设置形态失败', 'Set form failed');
   end
   else
     FStatusBar.SimpleText := T('发送失败', 'Send failed');

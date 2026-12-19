@@ -183,6 +183,14 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (s_writer != NULL) {
                             s_writer(r, strlen(r));
                         }
+                    } else if (s_need > 5 && memcmp(s_payload, "FORM ", 5) == 0) {
+                        int fm = -1;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "FORM %d", &fm) == 1) && fish_legacy_set_form((uint8_t)fm);
+                        const char *r = ok ? "FORMOK\n#END\n" : "FORMERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
                     } else if (s_need > 7 && memcmp(s_payload, "GETSPR ", 7) == 0) {
                         int fs = -1;
                         char tbuf[12];

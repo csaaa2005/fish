@@ -33,6 +33,9 @@ bool fish_legacy_remove(uint8_t slot);
 int fish_legacy_format_list(char *buf, size_t len);
 
 /* 全局游动速度档位 0..4（很慢..很快），存 NVS */
+/* 显示形态：1=字符, 2=轮廓, 3=像素（存 NVS） */
+bool fish_legacy_set_form(uint8_t form);
+uint8_t fish_legacy_form(void);
 bool fish_legacy_set_speed(uint8_t level);
 uint8_t fish_legacy_speed(void);
 

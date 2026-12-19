@@ -19,6 +19,8 @@ type
     FBtnClear: TButton;
     FBtnOk: TButton;
     FBtnCancel: TButton;
+    FEdText: TEdit;
+    FChkStamp: TCheckBox;
     FColors: array[0..PAINT_W - 1, 0..PAINT_H - 1] of Integer;
     FPal: array[0..15] of TColor;
     FCur: Integer;
@@ -39,6 +41,7 @@ type
     procedure DoOk(Sender: TObject);
     procedure DoCancel(Sender: TObject);
     procedure PutCell(X, Y: Integer);
+    procedure StampText(const Text: string; X, Y: Integer);
   public
     constructor Create(AOwner: TComponent); override;
     function GetPayload: RawByteString;
@@ -127,8 +130,56 @@ begin
   FBtnCancel.Top := 148;
   FBtnCancel.Width := 80;
   FBtnCancel.OnClick := DoCancel;
+
+  FEdText := TEdit.Create(Self);
+  FEdText.Parent := Self;
+  FEdText.Left := 412;
+  FEdText.Top := 190;
+  FEdText.Width := 150;
+  FEdText.Text := '><(((º>';
+
+  FChkStamp := TCheckBox.Create(Self);
+  FChkStamp.Parent := Self;
+  FChkStamp.Left := 412;
+  FChkStamp.Top := 220;
+  FChkStamp.Width := 200;
+  FChkStamp.Caption := '字符印章（左键点击画布印上文字）';
 end;
 
+procedure TFishPaintForm.StampText(const Text: string; X, Y: Integer);
+var
+  bmp: TBitmap;
+  sx, sy: Integer;
+  c: TColor;
+begin
+  if Text = '' then
+    Exit;
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf24bit;
+    bmp.Width := 160;
+    bmp.Height := 20;
+    bmp.Canvas.Brush.Style := bsSolid;
+    bmp.Canvas.Brush.Color := clBlack;
+    bmp.Canvas.FillRect(Rect(0, 0, bmp.Width, bmp.Height));
+    bmp.Canvas.Brush.Style := bsClear;
+    bmp.Canvas.Font.Name := '宋体';
+    bmp.Canvas.Font.Size := 9;
+    bmp.Canvas.Font.Color := clWhite;
+    bmp.Canvas.TextOut(0, 0, Text);
+    for sy := 0 to bmp.Height - 1 do
+      for sx := 0 to bmp.Width - 1 do
+      begin
+        c := bmp.Canvas.Pixels[sx, sy];
+        if (GetRValue(c) + GetGValue(c) + GetBValue(c)) > 300 then
+          if (X + sx >= 0) and (X + sx < PAINT_W) and (Y + sy >= 0) and (Y + sy < PAINT_H) then
+            FColors[X + sx, Y + sy] := FCur;
+      end;
+  finally
+    bmp.Free;
+  end;
+  FPaint.Invalidate;
+end;
 procedure TFishPaintForm.DoPaint(Sender: TObject);
 var
   x, y: Integer;
@@ -179,6 +230,11 @@ end;
 procedure TFishPaintForm.DoMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
+  if FChkStamp.Checked and (Button = mbLeft) then
+  begin
+    StampText(FEdText.Text, X div PAINT_CELL, Y div PAINT_CELL);
+    Exit;
+  end;
   FErase := Button = mbRight;
   FDown := True;
   PutCell(X, Y);
