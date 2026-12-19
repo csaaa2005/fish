@@ -78,6 +78,9 @@ type
     FbtnFishEdit: TButton;
     FcbFishForm: TComboBox;
     FbtnFishForm: TButton;
+    FchkMic: TCheckBox;
+    FEdMicTh: TEdit;
+    FbtnMic: TButton;
     FbtnFishList: TButton;
     FbtnFishDel: TButton;
     FFishSlots: array of Integer;
@@ -126,6 +129,7 @@ type
     procedure BtnFishPaintClick(Sender: TObject);
     procedure BtnFishEditClick(Sender: TObject);
     procedure BtnFishFormClick(Sender: TObject);
+    procedure BtnMicClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -663,6 +667,28 @@ begin
   FbtnFishForm.Top := 90;
   FbtnFishForm.Width := 50;
   FbtnFishForm.OnClick := BtnFishFormClick;
+  FchkMic := TCheckBox.Create(Self);
+  FchkMic.Parent := gb;
+  FchkMic.Left := 210;
+  FchkMic.Top := 94;
+  FchkMic.Width := 60;
+  FchkMic.Caption := T('声控', 'Mic');
+  FchkMic.Checked := True;
+
+  FEdMicTh := TEdit.Create(Self);
+  FEdMicTh.Parent := gb;
+  FEdMicTh.Left := 270;
+  FEdMicTh.Top := 92;
+  FEdMicTh.Width := 44;
+  FEdMicTh.Text := '900';
+
+  FbtnMic := TButton.Create(Self);
+  FbtnMic.Parent := gb;
+  FbtnMic.Caption := T('应用', 'Apply');
+  FbtnMic.Left := 318;
+  FbtnMic.Top := 90;
+  FbtnMic.Width := 50;
+  FbtnMic.OnClick := BtnMicClick;
   FLstFish := TListBox.Create(Self);
   FLstFish.Parent := gb;
   FLstFish.Left := 12;
@@ -1567,6 +1593,24 @@ begin
       FStatusBar.SimpleText := T('区域已设置：', 'Region set: ') + FcbFishRegion.Items[rg]
     else
       FStatusBar.SimpleText := T('设置区域失败', 'Set region failed');
+  end
+  else
+    FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
+procedure TFormMain.BtnMicClick(Sender: TObject);
+var
+  resp: RawByteString;
+begin
+  if SendCfgAndRead(AnsiString('MIC ' + IntToStr(Ord(FchkMic.Checked))), True, resp) then
+  begin
+    if Pos('MICOK', string(resp)) > 0 then
+    begin
+      if Trim(FEdMicTh.Text) <> '' then
+        SendCfgAndRead(AnsiString('MICTH ' + Trim(FEdMicTh.Text)), True, resp);
+      FStatusBar.SimpleText := T('声控已设置', 'Mic set');
+    end
+    else
+      FStatusBar.SimpleText := T('设置声控失败', 'Set mic failed');
   end
   else
     FStatusBar.SimpleText := T('发送失败', 'Send failed');

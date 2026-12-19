@@ -32,6 +32,7 @@
 #include "wifi_net.h"
 #include "fish_anim.h"
 #include "fish_legacy.h"
+#include "mic.h"
 
 /*
  * 上电时按住 SET 键（GPIO4）→ 调试模式：USB Serial/JTAG（有 COM 口和日志）
@@ -137,6 +138,8 @@ void app_main(void)
     if (lcd_ok) {
         /* 只显示像素鱼缸（鱼骨动画不再启动）；没有鱼时显示空缸布景 */
         fish_legacy_start();
+        /* PDM 麦克风声控：大声受惊，久静睡觉 */
+        mic_start();
     }
 
     /* 按键菜单 */

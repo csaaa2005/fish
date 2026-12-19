@@ -17,6 +17,7 @@
 #include "fish_version.h"
 #include "fish_ota.h"
 #include "fish_legacy.h"
+#include "mic.h"
 
 #include "video_proto.h"
 #include "video_stream.h"
@@ -183,6 +184,24 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (s_writer != NULL) {
                             s_writer(r, strlen(r));
                         }
+                    } else if (s_need > 4 && memcmp(s_payload, "MIC ", 4) == 0) {
+                        int en = -1;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "MIC %d", &en) == 1);
+                        if (ok) mic_set_enabled(en != 0);
+                        const char *r = ok ? "MICOK\n#END\n" : "MICERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
+                    } else if (s_need > 6 && memcmp(s_payload, "MICTH ", 6) == 0) {
+                        float th = 0.0f;
+                        char tbuf[20];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "MICTH %f", &th) == 1) && th >= 50.0f;
+                        if (ok) mic_set_threshold(th);
+                        const char *r = ok ? "MICTHOK\n#END\n" : "MICTHERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
                     } else if (s_need > 5 && memcmp(s_payload, "FORM ", 5) == 0) {
                         int fm = -1;
                         char tbuf[12];
