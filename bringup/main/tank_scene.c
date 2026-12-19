@@ -142,6 +142,19 @@ static void water_project(void)
     }
 }
 
+/* 上游 Water::inject：在 x 处给水面一个冲量（激起涟漪） */
+static void water_inject(int x, float impulse)
+{
+    if (x < 0 || x >= LW) return;
+    const float spacing = (float)(LW - 1) / (float)(WATER_NODES - 1);
+    const int center = (int)(x / spacing + 0.5f);
+    for (int i = center - 2; i <= center + 2; i++) {
+        if (i < 0 || i >= WATER_NODES) continue;
+        const int distance = i > center ? i - center : center - i;
+        w_speed[i] += impulse * (3 - distance) / 3.0f;
+    }
+}
+
 static void water_step(uint32_t now)
 {
     uint32_t elapsed = w_started ? now - w_clock : 16;
@@ -435,6 +448,14 @@ void tank_scene_update(uint32_t now_ms)
     has_last = true;
     last = now_ms;
     if (dt > 0.1f) dt = 0.1f;
+    /* 没有 IMU / 触摸：用缓慢的倾斜 + 不定期的冲量驱动水面，让水面有波浪（上游靠抬手/倾斜） */
+    static uint32_t s_wave_due = 0;
+    w_target = 0.075f * wave((float)now_ms * 0.0009f) +
+               0.03f * wave((float)now_ms * 0.0021f + 1.3f);
+    if (now_ms >= s_wave_due) {
+        s_wave_due = now_ms + 900 + esp_random() % 1500;
+        water_inject((int)(esp_random() % LW), (esp_random() & 1) ? 5.0f : -5.0f);
+    }
     water_step(now_ms);
     bubbles_update(now_ms, dt);
 }
