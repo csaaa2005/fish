@@ -248,7 +248,7 @@ static void fish_anim_task(void *arg)
         int64_t vf = video_stream_last_frame_us();
         bool idle = (vf == 0) ? ((now - boot_us) > ANIM_IDLE_US)
                               : ((now - vf) > ANIM_IDLE_US);
-        if (!idle || menu_is_active() || fish_legacy_count() > 0) {
+        if (!idle || menu_is_active()) {
             continue;
         }
 
