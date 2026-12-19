@@ -4,7 +4,7 @@ interface
 
 uses
   Winapi.Windows, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls,
-  Vcl.Forms, Vcl.StdCtrls, Vcl.ExtCtrls;
+  Vcl.Forms, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Clipbrd;
 
 const
   PAINT_W = 32;
@@ -21,6 +21,8 @@ type
     FBtnCancel: TButton;
     FEdText: TEdit;
     FChkStamp: TCheckBox;
+    FChkWhite: TCheckBox;
+    FBtnPaste: TButton;
     FColors: array[0..PAINT_W - 1, 0..PAINT_H - 1] of Integer;
     FPal: array[0..15] of TColor;
     FCur: Integer;
@@ -42,6 +44,8 @@ type
     procedure DoCancel(Sender: TObject);
     procedure PutCell(X, Y: Integer);
     procedure StampText(const Text: string; X, Y: Integer);
+    procedure DoPaste(Sender: TObject);
+    function NearestPal(c: TColor): Integer;
   public
     constructor Create(AOwner: TComponent); override;
     function GetPayload: RawByteString;
@@ -144,6 +148,22 @@ begin
   FChkStamp.Top := 220;
   FChkStamp.Width := 200;
   FChkStamp.Caption := '字符印章（左键点击画布印上文字）';
+
+  FChkWhite := TCheckBox.Create(Self);
+  FChkWhite.Parent := Self;
+  FChkWhite.Left := 412;
+  FChkWhite.Top := 248;
+  FChkWhite.Width := 200;
+  FChkWhite.Caption := '白底透明';
+  FChkWhite.Checked := True;
+
+  FBtnPaste := TButton.Create(Self);
+  FBtnPaste.Parent := Self;
+  FBtnPaste.Caption := '粘贴位图';
+  FBtnPaste.Left := 412;
+  FBtnPaste.Top := 278;
+  FBtnPaste.Width := 100;
+  FBtnPaste.OnClick := DoPaste;
 end;
 
 procedure TFishPaintForm.StampText(const Text: string; X, Y: Integer);
@@ -383,6 +403,96 @@ begin
             Break;
           end;
     end;
+  FPaint.Invalidate;
+end;
+function TFishPaintForm.NearestPal(c: TColor): Integer;
+var
+  i, r, g, b, pr, pg, pb, d, best: Integer;
+begin
+  r := GetRValue(c);
+  g := GetGValue(c);
+  b := GetBValue(c);
+  Result := -1;
+  best := MaxInt;
+  for i := 0 to 15 do
+  begin
+    pr := GetRValue(FPal[i]);
+    pg := GetGValue(FPal[i]);
+    pb := GetBValue(FPal[i]);
+    d := (r - pr) * (r - pr) + (g - pg) * (g - pg) + (b - pb) * (b - pb);
+    if d < best then
+    begin
+      best := d;
+      Result := i;
+    end;
+  end;
+end;
+
+procedure TFishPaintForm.DoPaste(Sender: TObject);
+var
+  bmp: TBitmap;
+  x, y, x0, x1, y0, y1, sx, sy, cnt, sr, sg, sb: Integer;
+  Line: PByte;
+  c: TColor;
+begin
+  if not Clipboard.HasFormat(CF_BITMAP) then
+  begin
+    ShowMessage('剪贴板里没有位图');
+    Exit;
+  end;
+  bmp := TBitmap.Create;
+  try
+    bmp.LoadFromClipboardFormat(CF_BITMAP, Clipboard.GetAsHandle(CF_BITMAP), 0);
+    if (bmp.Width <= 0) or (bmp.Height <= 0) then
+    begin
+      ShowMessage('位图为空');
+      Exit;
+    end;
+    bmp.PixelFormat := pf24bit;
+    for y := 0 to PAINT_H - 1 do
+      for x := 0 to PAINT_W - 1 do
+      begin
+        x0 := (x * bmp.Width) div PAINT_W;
+        x1 := ((x + 1) * bmp.Width) div PAINT_W;
+        if x1 <= x0 then
+          x1 := x0 + 1;
+        if x1 > bmp.Width then
+          x1 := bmp.Width;
+        y0 := (y * bmp.Height) div PAINT_H;
+        y1 := ((y + 1) * bmp.Height) div PAINT_H;
+        if y1 <= y0 then
+          y1 := y0 + 1;
+        if y1 > bmp.Height then
+          y1 := bmp.Height;
+        sr := 0;
+        sg := 0;
+        sb := 0;
+        cnt := 0;
+        for sy := y0 to y1 - 1 do
+        begin
+          Line := bmp.ScanLine[sy];
+          for sx := x0 to x1 - 1 do
+          begin
+            sb := sb + Line[sx * 3];
+            sg := sg + Line[sx * 3 + 1];
+            sr := sr + Line[sx * 3 + 2];
+            Inc(cnt);
+          end;
+        end;
+        if cnt = 0 then
+          FColors[x, y] := -1
+        else
+        begin
+          c := RGB(sr div cnt, sg div cnt, sb div cnt);
+          if FChkWhite.Checked and (GetRValue(c) >= 240) and (GetGValue(c) >= 240) and (GetBValue(c) >= 240) then
+            FColors[x, y] := -1
+          else
+            FColors[x, y] := NearestPal(c);
+        end;
+      end;
+  finally
+    bmp.Free;
+  end;
   FPaint.Invalidate;
 end;
 function TFishPaintForm.GetPayload: RawByteString;
