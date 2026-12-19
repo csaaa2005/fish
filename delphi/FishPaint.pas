@@ -151,14 +151,16 @@ var
   bmp: TBitmap;
   sx, sy: Integer;
   c: TColor;
+  bx0, by0, bx1, by1, bw, bh, dw, dh, dx2, dy2, srcx, srcy: Integer;
+  f: Single;
 begin
   if Text = '' then
     Exit;
   bmp := TBitmap.Create;
   try
     bmp.PixelFormat := pf24bit;
-    bmp.Width := 160;
-    bmp.Height := 20;
+    bmp.Width := 200;
+    bmp.Height := 24;
     bmp.Canvas.Brush.Style := bsSolid;
     bmp.Canvas.Brush.Color := clBlack;
     bmp.Canvas.FillRect(Rect(0, 0, bmp.Width, bmp.Height));
@@ -167,13 +169,48 @@ begin
     bmp.Canvas.Font.Size := 9;
     bmp.Canvas.Font.Color := clWhite;
     bmp.Canvas.TextOut(0, 0, Text);
+
+    /* 找文字的像素包围盒 */
+    bx0 := bmp.Width;
+    by0 := bmp.Height;
+    bx1 := -1;
+    by1 := -1;
     for sy := 0 to bmp.Height - 1 do
       for sx := 0 to bmp.Width - 1 do
       begin
         c := bmp.Canvas.Pixels[sx, sy];
         if (GetRValue(c) + GetGValue(c) + GetBValue(c)) > 300 then
-          if (X + sx >= 0) and (X + sx < PAINT_W) and (Y + sy >= 0) and (Y + sy < PAINT_H) then
-            FColors[X + sx, Y + sy] := FCur;
+        begin
+          if sx < bx0 then bx0 := sx;
+          if sy < by0 then by0 := sy;
+          if sx > bx1 then bx1 := sx;
+          if sy > by1 then by1 := sy;
+        end;
+      end;
+    if bx1 < bx0 then
+      Exit;
+
+    /* 太大就整体缩小，保证能完整印进 32×32 画布 */
+    bw := bx1 - bx0 + 1;
+    bh := by1 - by0 + 1;
+    f := 1.0;
+    if bw > PAINT_W then
+      f := PAINT_W / bw;
+    if bh * f > PAINT_H then
+      f := PAINT_H / bh;
+    dw := Round(bw * f);
+    dh := Round(bh * f);
+    if dw < 1 then dw := 1;
+    if dh < 1 then dh := 1;
+    for dy2 := 0 to dh - 1 do
+      for dx2 := 0 to dw - 1 do
+      begin
+        srcx := bx0 + (dx2 * bw) div dw;
+        srcy := by0 + (dy2 * bh) div dh;
+        c := bmp.Canvas.Pixels[srcx, srcy];
+        if (GetRValue(c) + GetGValue(c) + GetBValue(c)) > 300 then
+          if (X + dx2 >= 0) and (X + dx2 < PAINT_W) and (Y + dy2 >= 0) and (Y + dy2 < PAINT_H) then
+            FColors[X + dx2, Y + dy2] := FCur;
       end;
   finally
     bmp.Free;
