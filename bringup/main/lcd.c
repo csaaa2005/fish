@@ -30,6 +30,8 @@ static SemaphoreHandle_t buf_free = NULL;     /* 可填写的缓冲数量（初�
 static SemaphoreHandle_t fill_lock = NULL;    /* 保护 get_buffer→flush 的配对（多生产者） */
 static QueueHandle_t ready_q = NULL;          /* 填好、待发送的缓冲编号 */
 
+static void lcd_set_window(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
+
 /* 后台发送任务：把 ready_q 里的缓冲用 DMA 发到屏上 */
 static void lcd_send_task(void *arg)
 {
