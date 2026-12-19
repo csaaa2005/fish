@@ -26,6 +26,7 @@
 #include "fish_legacy.h"
 #include "legacy_types.h"
 #include "fish_db.h"
+#include "tank_scene.h"
 
 #define TAG "fish_legacy"
 
@@ -51,7 +52,7 @@ typedef struct {
     uint32_t id, growth;
     float x, y, vx, vy;
     float depth, goal_x, cruise;
-    float kick, activity;
+    float kick, activity, social;
     float tail_phase;
     int8_t facing_right;
     uint32_t next_turn;
@@ -305,12 +306,36 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
     speed *= f->activity * f->cruise * (0.77f + 0.82f * stroke * stroke);
     speed *= s_speed_mult[s_speed_level];
 
-    const float vx_t = clampf((f->goal_x - f->x) * 1.3f, -speed, speed);
+    /* 避让 / 同行（上游 swim() 的 steering 循环） */
+    float steer_x = 0.0f, steer_y = 0.0f;
+    for (int j = 0; j < LEGACY_MAX; j++) {
+        if (j == slot || !s_fish[j].used) {
+            continue;
+        }
+        const legacy_fish_t *o = &s_fish[j];
+        const legacy_species_t *osp = &fish_db[o->species];
+        const float dx = f->x - o->x, dy = f->y - o->y;
+        const float closing = (o->vx - f->vx) * (dx >= 0 ? 1.0f : -1.0f);
+        const float ahead = clampf(fabsf(dx) - clampf(closing, 0.0f, 160.0f) * .34f, 0.0f, 320.0f);
+        const float osize = 1.48f * fish_scale_growth(o->growth);
+        const float clearance = 22.0f + half_w + .5f * osize * osp->width;
+        const float lane = clampf(6.0f + half_h + .5f * osize * osp->height, 24.0f, 58.0f);
+        if (ahead < clearance && fabsf(dy) < lane) {
+            const float wgt = (1.0f - ahead / clearance) * (1.0f - fabsf(dy) / lane);
+            steer_y += (dy > 0.0f || (dy == 0.0f && slot > j) ? 48.0f : -48.0f) * wgt;
+            steer_x += dx * wgt;
+        } else if (f->species == o->species && fabsf(dx) < 92.0f && fabsf(dy) < 55.0f) {
+            steer_x += (o->vx - f->vx) * .19f * f->social;
+            steer_y -= dy * .25f * f->social;
+        }
+    }
+
+    const float vx_t = steer_x + clampf((f->goal_x - f->x) * 1.3f, -speed, speed);
     f->vx += (vx_t - f->vx) * (dt * 3.7f);
     if (fabsf(f->vx) > 5.0f) {
         f->facing_right = f->vx > 0.0f;
     }
-    const float vy_t = clampf((ty - f->y) * 1.4f, -speed, speed);
+    const float vy_t = steer_y + clampf((ty - f->y) * 1.4f, -speed, speed);
     f->vy += (vy_t - f->vy) * (dt * 2.9f);
 
     f->x += f->vx * dt;
@@ -434,6 +459,7 @@ static void load_roster(void)
         f->tail_phase = (float)(esp_random() % 628) * 0.01f;
         f->kick = f->tail_phase;
         f->activity = 0.75f + (float)(esp_random() % 51) * 0.01f;
+        f->social = 0.25f + (float)(esp_random() % 76) * 0.01f;
         f->head = 0;
         for (int k = 0; k < LEGACY_HIST; k++) {
             f->path[k].x = f->x;
@@ -545,6 +571,7 @@ bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour)
     f->tail_phase = (float)(esp_random() % 628) * 0.01f;
     f->kick = f->tail_phase;
     f->activity = 0.75f + (float)(esp_random() % 51) * 0.01f;
+    f->social = 0.25f + (float)(esp_random() % 76) * 0.01f;
     for (int k = 0; k < LEGACY_HIST; k++) {
         f->path[k].x = f->x;
         f->path[k].y = f->y;
@@ -602,6 +629,7 @@ static void legacy_task(void *arg)
             continue;
         }
         const uint32_t now_ms = (uint32_t)(now_us / 1000);
+        tank_scene_update(now_ms);
         for (int i = 0; i < LEGACY_MAX; i++) {
             update_fish(&s_fish[i], dt, now_ms, i);
         }
@@ -610,6 +638,8 @@ static void legacy_task(void *arg)
             continue;
         }
         memset(fb, 0, LW * LH * 2);
+        /* 布景：水面、海床、水草、气泡、颗粒（上游 render.cpp 的移植） */
+        tank_scene_draw(fb, now_ms);
         for (int i = 0; i < LEGACY_MAX; i++) {
             draw_fish(fb, &s_fish[i]);
         }
