@@ -146,6 +146,8 @@ static uint16_t fade565(uint16_t c, unsigned a)
                       ((c & 31) * a / 255));
 }
 
+static void put_px(uint16_t *fb, int x, int y, uint16_t color);
+
 static uint16_t rgb565(unsigned r, unsigned g, unsigned b)
 {
     return (uint16_t)(((r & 248) << 8) | ((g & 252) << 3) | (b >> 3));
