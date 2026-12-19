@@ -170,7 +170,7 @@ begin
     bmp.Canvas.Font.Color := clWhite;
     bmp.Canvas.TextOut(0, 0, Text);
 
-    /* 找文字的像素包围盒 */
+    { 找文字的像素包围盒 }
     bx0 := bmp.Width;
     by0 := bmp.Height;
     bx1 := -1;
@@ -190,7 +190,7 @@ begin
     if bx1 < bx0 then
       Exit;
 
-    /* 太大就整体缩小，保证能完整印进 32×32 画布 */
+    { 太大就整体缩小，保证能完整印进 32×32 画布 }
     bw := bx1 - bx0 + 1;
     bh := by1 - by0 + 1;
     f := 1.0;
