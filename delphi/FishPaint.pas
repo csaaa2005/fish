@@ -7,8 +7,8 @@ uses
   Vcl.Forms, Vcl.StdCtrls, Vcl.ExtCtrls;
 
 const
-  PAINT_W = 24;
-  PAINT_H = 24;
+  PAINT_W = 32;
+  PAINT_H = 32;
   PAINT_CELL = 12;
 
 type
@@ -57,8 +57,8 @@ begin
   Caption := '手绘鱼（鱼头朝右，尾巴在左）';
   BorderStyle := bsDialog;
   Position := poScreenCenter;
-  ClientWidth := 540;
-  ClientHeight := 330;
+  ClientWidth := 640;
+  ClientHeight := 420;
   FSizeLevel := 2;
   FSlot := 255;
   FCur := 2;
@@ -97,7 +97,7 @@ begin
 
   FPalette := TPaintBox.Create(Self);
   FPalette.Parent := Self;
-  FPalette.Left := 312;
+  FPalette.Left := 412;
   FPalette.Top := 12;
   FPalette.Width := 8 * 26;
   FPalette.Height := 2 * 26;
@@ -107,7 +107,7 @@ begin
   FBtnClear := TButton.Create(Self);
   FBtnClear.Parent := Self;
   FBtnClear.Caption := '清空';
-  FBtnClear.Left := 312;
+  FBtnClear.Left := 412;
   FBtnClear.Top := 76;
   FBtnClear.Width := 80;
   FBtnClear.OnClick := DoClear;
@@ -115,7 +115,7 @@ begin
   FBtnOk := TButton.Create(Self);
   FBtnOk.Parent := Self;
   FBtnOk.Caption := '发送到设备';
-  FBtnOk.Left := 312;
+  FBtnOk.Left := 412;
   FBtnOk.Top := 112;
   FBtnOk.Width := 100;
   FBtnOk.OnClick := DoOk;
@@ -123,7 +123,7 @@ begin
   FBtnCancel := TButton.Create(Self);
   FBtnCancel.Parent := Self;
   FBtnCancel.Caption := '取消';
-  FBtnCancel.Left := 312;
+  FBtnCancel.Left := 412;
   FBtnCancel.Top := 148;
   FBtnCancel.Width := 80;
   FBtnCancel.OnClick := DoCancel;
