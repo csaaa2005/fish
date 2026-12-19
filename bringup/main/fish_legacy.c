@@ -615,7 +615,12 @@ static void load_roster(void)
         if (f->species >= 28 && f->species != CUSTOM_SPECIES) {
             f->species = 0;
         }
-        if (f->variant > 2) {
+        if (f->species == CUSTOM_SPECIES) {
+            /* 手绘鱼的 variant = 像素图槽位 0..CUSTOM_MAX-1 */
+            if (f->variant >= CUSTOM_MAX) {
+                f->variant = 0;
+            }
+        } else if (f->variant > 2) {
             f->variant = 0;
         }
         if (f->growth > LEGACY_ADULT) {
