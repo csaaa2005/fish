@@ -2116,6 +2116,8 @@ var
   usb: TWinUsbDevice;
   sp: TSerialPort;
   bb: Byte;
+  bufc: array[0..511] of Byte;
+  r, k: Integer;
   started: Cardinal;
 
   procedure AppendByte(C: Byte);
@@ -2164,9 +2166,11 @@ begin
             started := GetTickCount;
             while (GetTickCount - started) < 20000 do
             begin
-              if usb.ReadByte(bb, 100) then
+              r := usb.ReadChunk(bufc[0], SizeOf(bufc), 100);
+              if r > 0 then
               begin
-                AppendByte(bb);
+                for k := 0 to r - 1 do
+                  AppendByte(bufc[k]);
                 if RawContains(Resp, '#END') then
                   Break;
               end;
