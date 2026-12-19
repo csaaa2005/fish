@@ -51,6 +51,7 @@ typedef struct {
     uint32_t id, growth;
     float x, y, vx, vy;
     float depth, goal_x, cruise;
+    float kick, activity;
     float tail_phase;
     int8_t facing_right;
     uint32_t next_turn;
@@ -151,9 +152,14 @@ static void draw_fish(uint16_t *fb, const legacy_fish_t *f)
 
     const float angle = clampf(0.56f * course_angle(f->vy * face / (24.0f + fabsf(f->vx))),
                                -0.5f, 0.5f);
+    float draw_angle = angle;
+    if (f->species == 21) {
+        /* 海马是竖着的：转 90°，头朝游动方向 */
+        draw_angle += (float)face * 1.57079633f;
+    }
     const float bob = wave(f->tail_phase - 0.9f) * (1.4f + 1.4f * effort);
     const float px = f->x, py = f->y + bob;
-    const float cs = wave(angle), sn = wave(angle + 1.57079633f);
+    const float cs = wave(draw_angle), sn = wave(draw_angle + 1.57079633f);
     const float tail = wave(f->tail_phase) * (3.5f + 3.5f * effort);
 
     const unsigned cw = ((f->variant <= 2 ? f->variant : 0) * 2) + (f->shiny ? 1 : 0);
@@ -258,7 +264,7 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
                            25.0f, (float)LW - 25.0f);
         f->next_turn = now + 1950 + esp_random() % 3600;
         f->cruise = 0.72f + 0.006f * (float)(esp_random() % 101);
-        f->depth = 64.0f + (float)(esp_random() % 76);
+        f->depth = 64.0f + (float)(esp_random() % 110);
     }
 
     const float phase = (float)(now % 240000) * 0.001f + (float)slot * 2.17f;
@@ -290,6 +296,14 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
     case 27: ty = f->depth + 16.0f * wave(phase * 0.32f); speed = 18.0f; break;
     default: break;
     }
+
+    /* 上游：kick → stroke 控制速度起伏；activity / cruise 也参与 */
+    f->kick += dt * (2.65f + f->activity * 0.58f);
+    if (f->kick > 6.2831853f) {
+        f->kick -= 6.2831853f;
+    }
+    const float stroke = clampf(wave(f->kick), 0.0f, 1.0f);
+    speed *= f->activity * f->cruise * (0.77f + 0.82f * stroke * stroke);
 
     const float vx_t = clampf((f->goal_x - f->x) * 1.3f, -speed, speed);
     f->vx += (vx_t - f->vx) * (dt * 3.7f);
@@ -393,6 +407,8 @@ static void load_roster(void)
         f->facing_right = (esp_random() & 1) ? 1 : 0;
         f->cruise = 0.85f;
         f->tail_phase = (float)(esp_random() % 628) * 0.01f;
+        f->kick = f->tail_phase;
+        f->activity = 0.75f + (float)(esp_random() % 51) * 0.01f;
         f->head = 0;
         for (int k = 0; k < LEGACY_HIST; k++) {
             f->path[k].x = f->x;
@@ -440,6 +456,8 @@ bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour)
     f->facing_right = (esp_random() & 1) ? 1 : 0;
     f->cruise = 0.85f;
     f->tail_phase = (float)(esp_random() % 628) * 0.01f;
+    f->kick = f->tail_phase;
+    f->activity = 0.75f + (float)(esp_random() % 51) * 0.01f;
     for (int k = 0; k < LEGACY_HIST; k++) {
         f->path[k].x = f->x;
         f->path[k].y = f->y;
