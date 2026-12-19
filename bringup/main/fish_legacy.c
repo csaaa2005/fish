@@ -291,7 +291,9 @@ static void draw_fish(uint16_t *fb, const legacy_fish_t *f)
                 continue;
             }
             const int sy = (int)sample_y;
-            uint16_t color = pixels[sy * sp->width + sx];
+            /* 鲸鱼（5 号 利维坦GC巨鲸）上下方向反：垂直翻转采样 */
+            const int syv = (f->species == 5) ? (sp->height - 1 - sy) : sy;
+            uint16_t color = pixels[syv * sp->width + sx];
             if (color == 0) {
                 continue;
             }
