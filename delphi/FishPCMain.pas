@@ -68,6 +68,8 @@ type
     FcbFishSize: TComboBox;
     FcbFishColor: TComboBox;
     FbtnFishAdd: TButton;
+    FcbFishSpeed: TComboBox;
+    FbtnFishSpeed: TButton;
     { 扫描列表中每个 SSID 的原始字节（发配置时原样回传给设备） }
     FWifiRaw: array of RawByteString;
 
@@ -102,6 +104,7 @@ type
     procedure FormMouseWheel(Sender: TObject; Shift: TShiftState;
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure BtnFishAddClick(Sender: TObject);
+    procedure BtnFishSpeedClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -488,7 +491,7 @@ begin
   gb.Left := 12;
   gb.Top := 382;
   gb.Width := 430;
-  gb.Height := 78;
+  gb.Height := 108;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
@@ -575,6 +578,32 @@ begin
   FbtnFishAdd.Top := 20;
   FbtnFishAdd.Width := 34;
   FbtnFishAdd.OnClick := BtnFishAddClick;
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := T('速度', 'Speed');
+  lbl.Left := 12;
+  lbl.Top := 66;
+
+  FcbFishSpeed := TComboBox.Create(Self);
+  FcbFishSpeed.Parent := gb;
+  FcbFishSpeed.Left := 54;
+  FcbFishSpeed.Top := 62;
+  FcbFishSpeed.Width := 100;
+  FcbFishSpeed.Style := csDropDownList;
+  FcbFishSpeed.Items.Add(T('很慢', 'Very slow'));
+  FcbFishSpeed.Items.Add(T('慢', 'Slow'));
+  FcbFishSpeed.Items.Add(T('中', 'Normal'));
+  FcbFishSpeed.Items.Add(T('快', 'Fast'));
+  FcbFishSpeed.Items.Add(T('很快', 'Very fast'));
+  FcbFishSpeed.ItemIndex := 2;
+
+  FbtnFishSpeed := TButton.Create(Self);
+  FbtnFishSpeed.Parent := gb;
+  FbtnFishSpeed.Caption := T('应用', 'Apply');
+  FbtnFishSpeed.Left := 162;
+  FbtnFishSpeed.Top := 60;
+  FbtnFishSpeed.Width := 60;
+  FbtnFishSpeed.OnClick := BtnFishSpeedClick;
   FStatusBar := TStatusBar.Create(Self);
   FStatusBar.Parent := Self;
   FStatusBar.SimpleText := T('就绪', 'Ready');
@@ -584,7 +613,7 @@ begin
   ConnChange(nil);
 
   ClientWidth := 456;
-  ClientHeight := 480;
+  ClientHeight := 512;
 end;
 
 procedure TFormMain.SetDoubleBufferedRec(Ctrl: TWinControl);
@@ -1327,6 +1356,24 @@ begin
     [FStream.FPS, FStream.LastSize]);
 end;
 
+procedure TFormMain.BtnFishSpeedClick(Sender: TObject);
+var
+  lv: Integer;
+  resp: RawByteString;
+begin
+  lv := FcbFishSpeed.ItemIndex;
+  if lv < 0 then
+    lv := 2;
+  if SendCfgAndRead(AnsiString(Format('SPEED %d', [lv])), True, resp) then
+  begin
+    if Pos('SPEEDOK', string(resp)) > 0 then
+      FStatusBar.SimpleText := T('速度已设置：', 'Speed set: ') + FcbFishSpeed.Items[lv]
+    else
+      FStatusBar.SimpleText := T('设置速度失败', 'Set speed failed');
+  end
+  else
+    FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
 procedure TFormMain.BtnFishAddClick(Sender: TObject);
 var
   sp, sz, col: Integer;

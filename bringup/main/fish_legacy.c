@@ -62,6 +62,8 @@ typedef struct {
 static legacy_fish_t s_fish[LEGACY_MAX];
 static uint32_t s_next_id = 1;
 static bool s_started = false;
+static uint8_t s_speed_level = 2;
+static const float s_speed_mult[5] = { 0.35f, 0.6f, 1.0f, 1.5f, 2.2f };
 
 /* ---------------- 小工具 ---------------- */
 
@@ -153,10 +155,6 @@ static void draw_fish(uint16_t *fb, const legacy_fish_t *f)
     const float angle = clampf(0.56f * course_angle(f->vy * face / (24.0f + fabsf(f->vx))),
                                -0.5f, 0.5f);
     float draw_angle = angle;
-    if (f->species == 21) {
-        /* 海马是竖着的：转 90°，头朝游动方向 */
-        draw_angle += (float)face * 1.57079633f;
-    }
     const float bob = wave(f->tail_phase - 0.9f) * (1.4f + 1.4f * effort);
     const float px = f->x, py = f->y + bob;
     /* 注意：cs 必须是 cos（wave(a+π/2)），sn 是 sin（wave(a)）—— 写反会让整条鱼转 90° */
@@ -305,6 +303,7 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
     }
     const float stroke = clampf(wave(f->kick), 0.0f, 1.0f);
     speed *= f->activity * f->cruise * (0.77f + 0.82f * stroke * stroke);
+    speed *= s_speed_mult[s_speed_level];
 
     const float vx_t = clampf((f->goal_x - f->x) * 1.3f, -speed, speed);
     f->vx += (vx_t - f->vx) * (dt * 3.7f);
@@ -320,7 +319,7 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
     f->y = clampf(f->y, vert, (float)LH - vert - 6.0f);
 
     const float effort = swim_effort(f);
-    f->tail_phase += dt * swim_beat(f->species) * (0.9f + 0.75f * effort);
+    f->tail_phase += dt * swim_beat(f->species) * (0.9f + 0.75f * effort) * s_speed_mult[s_speed_level];
     if (f->tail_phase >= 6.2831853f) {
         f->tail_phase -= 6.2831853f;
     }
@@ -360,6 +359,31 @@ static void save_roster(void)
         return;
     }
     nvs_set_blob(h, NVS_KEY, buf, (size_t)o);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void load_speed(void)
+{
+    uint8_t v = 2;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    size_t len = sizeof(v);
+    if (nvs_get_u8(h, "speed", &v) == ESP_OK && v <= 4) {
+        s_speed_level = v;
+    }
+    nvs_close(h);
+}
+
+static void save_speed(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    nvs_set_u8(h, "speed", s_speed_level);
     nvs_commit(h);
     nvs_close(h);
 }
@@ -419,6 +443,21 @@ static void load_roster(void)
 }
 
 /* ---------------- 对外接口 ---------------- */
+
+bool fish_legacy_set_speed(uint8_t level)
+{
+    if (level > 4) {
+        return false;
+    }
+    s_speed_level = level;
+    save_speed();
+    return true;
+}
+
+uint8_t fish_legacy_speed(void)
+{
+    return s_speed_level;
+}
 
 bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour)
 {
@@ -541,8 +580,9 @@ bool fish_legacy_start(void)
         nvs_flash_erase();
         nvs_flash_init();
     }
+    load_speed();
     load_roster();
-    printf("fish: loaded %u fish from NVS\n", fish_legacy_count());
+    printf("fish: loaded %u fish from NVS, speed=%u\n", fish_legacy_count(), s_speed_level);
     s_started = true;
     return xTaskCreate(legacy_task, "fish_legacy", 6144, NULL, 3, NULL) == pdPASS;
 }

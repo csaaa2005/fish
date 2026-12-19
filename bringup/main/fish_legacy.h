@@ -25,6 +25,10 @@ void fish_legacy_clear(void);
 
 uint8_t fish_legacy_count(void);
 
+/* 全局游动速度档位 0..4（很慢..很快），存 NVS */
+bool fish_legacy_set_speed(uint8_t level);
+uint8_t fish_legacy_speed(void);
+
 #ifdef __cplusplus
 }
 #endif

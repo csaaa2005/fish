@@ -120,6 +120,16 @@ static void tcp_feed(const uint8_t *data, size_t len)
             if (s_got >= s_need) {
                 if (s_type == VPROTO_TYPE_JPEG) {
                     video_show_jpeg(s_payload, s_need, s_w, s_h);
+                } else if (s_type == VPROTO_TYPE_CFG && s_need > 6 &&
+                           memcmp(s_payload, "SPEED ", 6) == 0) {
+                    int lv = -1;
+                    char tbuf[16];
+                    size_t n2 = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                    memcpy(tbuf, s_payload, n2);
+                    tbuf[n2] = '\0';
+                    if (sscanf(tbuf, "SPEED %d", &lv) == 1) {
+                        fish_legacy_set_speed((uint8_t)lv);
+                    }
                 } else if (s_type == VPROTO_TYPE_CFG && s_need > 5 &&
                            memcmp(s_payload, "FISH ", 5) == 0) {
                     /* WiFi TCP 加鱼：只回 ACK，不回文本（PC 的 TCP 只读 ACK） */
