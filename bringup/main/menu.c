@@ -19,6 +19,7 @@
 #include "esp_mac.h"
 
 #include "lcd.h"
+#include "fish_legacy.h"
 #include "ui_text.h"
 #include "wifi_prov.h"
 #include "menu.h"
@@ -447,7 +448,9 @@ static void menu_task(void *arg)
         }
 
         if (!s_active) {
-            if (ev_set == EV_LONG) {
+            if (ev_set == EV_SHORT) {
+                fish_legacy_feed(0);   /* 菜单关闭时：短按 SET（SW）= 喂食 */
+            } else if (ev_set == EV_LONG) {
                 open_menu();
             }
             vTaskDelay(pdMS_TO_TICKS(10));
