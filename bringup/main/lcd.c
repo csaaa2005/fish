@@ -41,18 +41,6 @@ static void lcd_send_task(void *arg)
             continue;
         }
 
-        /* 镜像显示：左右翻转（每行像素倒序），软件做，不影响 MADCTL / 地址回绕 */
-#if LCD_MIRROR_H
-        for (int my = 0; my < LCD_H; my++) {
-            uint16_t *row = frame[idx] + my * LCD_W;
-            for (int mx = 0; mx < LCD_W / 2; mx++) {
-                uint16_t tmp = row[mx];
-                row[mx] = row[LCD_W - 1 - mx];
-                row[LCD_W - 1 - mx] = tmp;
-            }
-        }
-#endif
-
         uint8_t *p = (uint8_t *)frame[idx];
         size_t left = (size_t)LCD_W * LCD_H * 2;
         while (left > 0) {
@@ -226,7 +214,9 @@ bool lcd_init(void)
     lcd_cmd(0x11); lcd_data1(0x00);   /* sleep out */
     vTaskDelay(pdMS_TO_TICKS(120));
 
-    lcd_cmd(0x36); lcd_data1(0x00);   /* MADCTL 扫描方向：00 */
+    /* MADCTL 扫描方向（初始化时设置镜像，和用户 STM32 工程 MirrorDisplay 一致）：
+     *   0x00 = 正常；0x80 = 镜像（MY=1）；0xC8 = 旋转 180°（MY|MX|BGR） */
+    lcd_cmd(0x36); lcd_data1(0x80);
     lcd_cmd(0x3A); lcd_data1(0x05);   /* RGB565 16bit */
 
     lcd_cmd(0xB2);
