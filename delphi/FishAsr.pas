@@ -15,7 +15,7 @@ type
     FEdSecret: TEdit;
     FEdModel: TEdit;
     FEdLang: TEdit;
-    FEdKw: TEdit;
+    FMemo: TMemo;
     FChkEn: TCheckBox;
     FBtnOk: TButton;
     FBtnCancel: TButton;
@@ -23,6 +23,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     procedure LoadFromConfig(const Cfg: string);
+    function CmdList: string;
     function CfgString: string;
     property Enabled: Boolean read FChkEn.Checked;
   end;
@@ -38,7 +39,7 @@ begin
   BorderStyle := bsDialog;
   Position := poScreenCenter;
   ClientWidth := 620;
-  ClientHeight := 300;
+  ClientHeight := 396;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
@@ -117,37 +118,43 @@ begin
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
-  lbl.Left := 356;
-  lbl.Top := 148;
-  lbl.Caption := '关键词';
-  FEdKw := TEdit.Create(Self);
-  FEdKw.Parent := Self;
-  FEdKw.Left := 410;
-  FEdKw.Top := 144;
-  FEdKw.Width := 190;
-  FEdKw.Text := '喂鱼';
+  lbl.Left := 12;
+  lbl.Top := 186;
+  lbl.Caption := '语音指令';
+  FMemo := TMemo.Create(Self);
+  FMemo.Parent := Self;
+  FMemo.Left := 100;
+  FMemo.Top := 178;
+  FMemo.Width := 500;
+  FMemo.Height := 80;
+  FMemo.Lines.Add('喂鱼=feed');
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := Self;
+  lbl.Left := 100;
+  lbl.Top := 262;
+  lbl.Caption := '每行一个：关键词=动作（feed 喂鱼 / startle 受惊 / sleep 睡觉 / wake 醒来）';
 
   FChkEn := TCheckBox.Create(Self);
   FChkEn.Parent := Self;
   FChkEn.Left := 100;
-  FChkEn.Top := 182;
+  FChkEn.Top := 288;
   FChkEn.Width := 400;
-  FChkEn.Caption := '启用联网语音识别（听到关键词自动喂鱼）';
+  FChkEn.Caption := '启用联网语音识别（听到指令自动执行）';
   FChkEn.Checked := False;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
-  lbl.Left := 12;
-  lbl.Top := 212;
-  lbl.Width := 590;
+  lbl.Left := 100;
+  lbl.Top := 318;
+  lbl.Width := 500;
   lbl.WordWrap := True;
   lbl.Caption := '说明：OpenAI 兼容 = URL 填完整转录接口、Key 填 Bearer 密钥、模型如 whisper-1；百度 = Key 填 API Key、Secret 填 Secret Key（模型/语言不用填）。';
-
   FBtnOk := TButton.Create(Self);
   FBtnOk.Parent := Self;
   FBtnOk.Caption := '应用并发送';
   FBtnOk.Left := 100;
-  FBtnOk.Top := 262;
+  FBtnOk.Top := 356;
   FBtnOk.Width := 100;
   FBtnOk.OnClick := DoOk;
 
@@ -155,7 +162,7 @@ begin
   FBtnCancel.Parent := Self;
   FBtnCancel.Caption := '取消';
   FBtnCancel.Left := 210;
-  FBtnCancel.Top := 262;
+  FBtnCancel.Top := 356;
   FBtnCancel.Width := 80;
   FBtnCancel.ModalResult := mrCancel;
 end;
@@ -192,15 +199,32 @@ begin
     FEdSecret.Text := parts[4];
     FEdModel.Text := parts[5];
     FEdLang.Text := parts[6];
-    FEdKw.Text := parts[7];
+    FMemo.Lines.Text := StringReplace(parts[7], ';', #13#10, [rfReplaceAll]);
   end;
 end;
 
+
+function TFishAsrForm.CmdList: string;
+var
+  i: Integer;
+  line: string;
+begin
+  Result := '';
+  for i := 0 to FMemo.Lines.Count - 1 do
+  begin
+    line := Trim(FMemo.Lines[i]);
+    if line = '' then
+      Continue;
+    if Result <> '' then
+      Result := Result + ';';
+    Result := Result + line;
+  end;
+end;
 function TFishAsrForm.CfgString: string;
 begin
   Result := Format('%d|%s|%s|%s|%s|%s|%s',
     [FcbProv.ItemIndex, FEdUrl.Text, FEdKey.Text, FEdSecret.Text,
-     FEdModel.Text, FEdLang.Text, FEdKw.Text]);
+     FEdModel.Text, FEdLang.Text, CmdList]);
 end;
 
 end.

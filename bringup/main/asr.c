@@ -44,7 +44,13 @@ static char s_key[192] = "";
 static char s_secret[192] = "";
 static char s_model[64] = "whisper-1";
 static char s_lang[16] = "zh";
-static char s_kw[64] = "喂鱼";
+#define ASR_MAX_CMD 8
+typedef struct {
+    char kw[48];
+    uint8_t act;    /* 0=喂鱼 1=受惊 2=睡觉 3=醒来 */
+} asr_cmd_t;
+static asr_cmd_t s_cmds[ASR_MAX_CMD] = { { "喂鱼", 0 } };
+static int s_cmd_n = 1;
 static bool s_time_tried = false;
 
 typedef struct {
@@ -61,6 +67,56 @@ static void *bmalloc(size_t n)
     return p;
 }
 
+static int parse_cmd_list(const char *s);
+static void format_cmd_list(char *buf, size_t len);
+
+static int parse_cmd_list(const char *s)
+{
+    s_cmd_n = 0;
+    char buf[600];
+    snprintf(buf, sizeof(buf), "%s", s);
+    char *save = NULL;
+    for (char *tok = strtok_r(buf, ";", &save); tok != NULL && s_cmd_n < ASR_MAX_CMD;
+         tok = strtok_r(NULL, ";", &save)) {
+        char *eq = strchr(tok, '=');
+        if (eq == NULL) {
+            continue;
+        }
+        *eq = '\0';
+        const char *kw = tok;
+        const char *a = eq + 1;
+        while (*kw == ' ') kw++;
+        while (*a == ' ') a++;
+        int act;
+        if (strcmp(a, "feed") == 0) act = 0;
+        else if (strcmp(a, "startle") == 0) act = 1;
+        else if (strcmp(a, "sleep") == 0) act = 2;
+        else if (strcmp(a, "wake") == 0) act = 3;
+        else continue;
+        if (*kw == '\0') {
+            continue;
+        }
+        snprintf(s_cmds[s_cmd_n].kw, sizeof(s_cmds[s_cmd_n].kw), "%s", kw);
+        s_cmds[s_cmd_n].act = (uint8_t)act;
+        s_cmd_n++;
+    }
+    return s_cmd_n;
+}
+
+static void format_cmd_list(char *buf, size_t len)
+{
+    static const char *an[] = { "feed", "startle", "sleep", "wake" };
+    buf[0] = '\0';
+    size_t o = 0;
+    for (int i = 0; i < s_cmd_n && o < len; i++) {
+        const int n = snprintf(buf + o, len - o, "%s%s=%s", i ? ";" : "",
+                               s_cmds[i].kw, an[s_cmds[i].act <= 3 ? s_cmds[i].act : 0]);
+        if (n < 0) {
+            break;
+        }
+        o += (size_t)n;
+    }
+}
 /* ---------------- 配置存取 ---------------- */
 
 static void asr_load(void)
@@ -88,8 +144,13 @@ static void asr_load(void)
     nvs_get_str(h, "asr_model", s_model, &len);
     len = sizeof(s_lang);
     nvs_get_str(h, "asr_lang", s_lang, &len);
-    len = sizeof(s_kw);
-    nvs_get_str(h, "asr_kw", s_kw, &len);
+    {
+        char cmds[512] = "";
+        len = sizeof(cmds);
+        if (nvs_get_str(h, "asr_cmds", cmds, &len) == ESP_OK) {
+            parse_cmd_list(cmds);
+        }
+    }
     nvs_close(h);
 }
 
@@ -106,7 +167,11 @@ static void asr_save(void)
     nvs_set_str(h, "asr_sk", s_secret);
     nvs_set_str(h, "asr_model", s_model);
     nvs_set_str(h, "asr_lang", s_lang);
-    nvs_set_str(h, "asr_kw", s_kw);
+    {
+        char cmds[512];
+        format_cmd_list(cmds, sizeof(cmds));
+        nvs_set_str(h, "asr_cmds", cmds);
+    }
     nvs_commit(h);
     nvs_close(h);
 }
@@ -153,10 +218,10 @@ bool asr_set_config(const char *cfg)
     snprintf(s_secret, sizeof(s_secret), "%s", f[3]);
     snprintf(s_model, sizeof(s_model), "%s", f[4]);
     snprintf(s_lang, sizeof(s_lang), "%s", f[5]);
-    snprintf(s_kw, sizeof(s_kw), "%s", f[6]);
+    parse_cmd_list(f[6]);
     asr_save();
-    printf("asr: cfg prov=%d url=%s model=%s lang=%s kw=%s\n",
-           s_prov, s_url, s_model, s_lang, s_kw);
+    printf("asr: cfg prov=%d url=%s model=%s lang=%s cmds=%s\n",
+           s_prov, s_url, s_model, s_lang, f[6]);
     return true;
 }
 
@@ -165,8 +230,10 @@ void asr_format_config(char *buf, size_t len)
     if (buf == NULL || len == 0) {
         return;
     }
+    char cmds[512];
+    format_cmd_list(cmds, sizeof(cmds));
     snprintf(buf, len, "%d|%d|%s|%s|%s|%s|%s|%s",
-             s_enabled ? 1 : 0, s_prov, s_url, s_key, s_secret, s_model, s_lang, s_kw);
+             s_enabled ? 1 : 0, s_prov, s_url, s_key, s_secret, s_model, s_lang, cmds);
 }
 
 /* ---------------- HTTP ---------------- */
@@ -442,9 +509,20 @@ static void asr_task(void *arg)
             continue;
         }
         printf("asr: '%s'\n", text);
-        if (s_kw[0] != '\0' && strstr(text, s_kw) != NULL) {
-            printf("asr: match '%s' -> feed\n", s_kw);
-            fish_legacy_feed(0);
+        for (int i = 0; i < s_cmd_n; i++) {
+            if (s_cmds[i].kw[0] != '\0' && strstr(text, s_cmds[i].kw) != NULL) {
+                static const char *an[] = { "feed", "startle", "sleep", "wake" };
+                printf("asr: match '%s' -> %s\n", s_cmds[i].kw,
+                       an[s_cmds[i].act <= 3 ? s_cmds[i].act : 0]);
+                switch (s_cmds[i].act) {
+                case 0: fish_legacy_feed(0); break;
+                case 1: fish_legacy_startle(); break;
+                case 2: fish_legacy_set_sleep(true); break;
+                case 3: fish_legacy_set_sleep(false); break;
+                default: break;
+                }
+                break;
+            }
         }
         free(text);
     }
