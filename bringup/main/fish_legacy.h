@@ -1,0 +1,32 @@
+/*
+ * 移植自 LegacyMemoryPool（GPL-3.0）的鱼：
+ *   - 28 种鱼 × 4 帧像素图 + 6 套色型（fish_db.h）
+ *   - 游动：尾摆相位 + swimPose + 像素图尾巴弯曲（与上游相同算法）
+ *   - 鱼名单存 NVS，重启不丢
+ *   - 无视频流时显示（同 fish_anim 的触发规则）
+ */
+#ifndef FISH_LEGACY_H
+#define FISH_LEGACY_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+bool fish_legacy_start(void);
+
+/* 加一条鱼：species 0..27，size 0..4（0=最小 1=… 4=成体），colour 0..2（原色/暖/冷） */
+bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour);
+
+/* 清空（也清 NVS 里的名单） */
+void fish_legacy_clear(void);
+
+uint8_t fish_legacy_count(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FISH_LEGACY_H */

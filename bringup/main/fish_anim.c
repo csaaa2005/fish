@@ -24,6 +24,7 @@
 #include "video_stream.h"
 #include "fishbone_data.h"
 #include "fish_anim.h"
+#include "fish_legacy.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -247,7 +248,7 @@ static void fish_anim_task(void *arg)
         int64_t vf = video_stream_last_frame_us();
         bool idle = (vf == 0) ? ((now - boot_us) > ANIM_IDLE_US)
                               : ((now - vf) > ANIM_IDLE_US);
-        if (!idle || menu_is_active()) {
+        if (!idle || menu_is_active() || fish_legacy_count() > 0) {
             continue;
         }
 

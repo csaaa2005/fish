@@ -1,0 +1,529 @@
+/*
+ * 鱼（移植自 LegacyMemoryPool / GPL-3.0）
+ *
+ * 画面：无视频流时显示鱼缸里的鱼（像素鱼，4 帧，按 tailPhase 选帧 + 尾巴弯曲）
+ * 游动：tailPhase 由 swimBeat[species] 推进；swimPose 给出身体倾角和尾摆；
+ *       draw 时按源列弯曲（与上游 render.cpp fish() 一致）。
+ * 保存：NVS 命名空间 "fishtank"。
+ */
+#include <string.h>
+#include <stdio.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_timer.h"
+#include "esp_random.h"
+#include "esp_log.h"
+#include "nvs_flash.h"
+#include "nvs.h"
+
+#include "lcd.h"
+#include "menu.h"
+#include "video_stream.h"
+#include "fish_legacy.h"
+#include "legacy_types.h"
+#include "fish_db.h"
+
+#define TAG "fish_legacy"
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+#define LW              240
+#define LH              240
+#define LEGACY_MAX      8          /* HQ_TANK_FISH */
+#define LEGACY_HIST     64         /* historySize */
+#define LEGACY_ADULT    600000u    /* adultGrowth */
+#define LEGACY_IDLE_US  (3 * 1000 * 1000)
+#define LEGACY_PERIOD_MS 33        /* ~30 fps */
+#define NVS_NS          "fishtank"
+#define NVS_KEY         "roster"
+
+typedef struct { float x, y; } lpt_t;
+
+typedef struct {
+    uint8_t used;
+    uint8_t species, variant, shiny, marked;
+    uint32_t id, growth;
+    float x, y, vx, vy;
+    float depth, goal_x, cruise;
+    float tail_phase;
+    int8_t facing_right;
+    uint32_t next_turn;
+    uint8_t head;
+    lpt_t path[LEGACY_HIST];
+} legacy_fish_t;
+
+static legacy_fish_t s_fish[LEGACY_MAX];
+static uint32_t s_next_id = 1;
+static bool s_started = false;
+
+/* ---------------- 小工具 ---------------- */
+
+static inline float clampf(float n, float lo, float hi)
+{
+    return n < lo ? lo : (n > hi ? hi : n);
+}
+
+static float wave(float a)
+{
+    const float pi = 3.14159265359f;
+    a -= (float)((int)(a / (2.0f * pi))) * (2.0f * pi);
+    if (a > pi) a -= 2.0f * pi;
+    if (a < -pi) a += 2.0f * pi;
+    float v = 1.27323954f * a - 0.405284735f * a * fabsf(a);
+    return v + 0.225f * (v * fabsf(v) - v);
+}
+
+/* 有正水平分母的 atan 近似（上游 aquarium.cpp courseAngle） */
+static float course_angle(float v)
+{
+    float a = fabsf(v);
+    float r = a > 1.0f ? 1.0f / a : a;
+    float angle = r * (0.78539816f + 0.273f * (1.0f - r));
+    if (a > 1.0f) {
+        angle = 1.57079633f - angle;
+    }
+    return v < 0 ? -angle : angle;
+}
+
+static float fish_scale_growth(uint32_t growth)
+{
+    return 0.72f + 0.28f * ((float)growth / (float)LEGACY_ADULT);
+}
+
+static float swim_effort(const legacy_fish_t *f)
+{
+    return clampf((fabsf(f->vx) + 0.5f * fabsf(f->vy)) / 52.0f, 0.0f, 1.0f);
+}
+
+static float swim_beat(uint8_t species)
+{
+    static const float beats[] = {
+        10.4f, 5.4f, 13.f, 13.f, 5.4f, 5.4f, 10.4f, 5.4f, 13.f, 5.4f, 10.4f, 13.f, 9.3f, 7.6f,
+        11.4f, 4.8f, 9.2f, 9.8f, 6.8f, 4.6f, 5.6f, 3.9f, 5.2f, 7.4f, 6.f, 7.7f, 5.2f, 4.2f,
+    };
+    if (species >= sizeof(beats) / sizeof(beats[0])) {
+        return 8.0f;
+    }
+    return beats[species];
+}
+
+static inline uint16_t swap16(uint16_t v)
+{
+    return (uint16_t)((v >> 8) | (v << 8));
+}
+
+static uint16_t fade565(uint16_t c, unsigned a)
+{
+    if (a > 255) {
+        a = 255;
+    }
+    return (uint16_t)((((c >> 11) * a / 255) << 11) |
+                      ((((c >> 5) & 63) * a / 255) << 5) |
+                      ((c & 31) * a / 255));
+}
+
+static void put_px(uint16_t *fb, int x, int y, uint16_t color)
+{
+    if ((unsigned)x < LW && (unsigned)y < LH) {
+        fb[y * LW + x] = swap16(color);
+    }
+}
+
+/* ---------------- 绘制（上游 render.cpp fish() 的移植） ---------------- */
+
+static void draw_fish(uint16_t *fb, const legacy_fish_t *f)
+{
+    if (!f->used) {
+        return;
+    }
+    const legacy_species_t *sp = &fish_db[f->species];
+
+    const float growth = fish_scale_growth(f->growth);
+    const float body = 1.48f * growth;
+    const int face = f->facing_right ? 1 : -1;
+    const float effort = swim_effort(f);
+
+    const float angle = clampf(0.56f * course_angle(f->vy * face / (24.0f + fabsf(f->vx))),
+                               -0.5f, 0.5f);
+    const float bob = wave(f->tail_phase - 0.9f) * (1.4f + 1.4f * effort);
+    const float px = f->x, py = f->y + bob;
+    const float cs = wave(angle), sn = wave(angle + 1.57079633f);
+    const float tail = wave(f->tail_phase) * (3.5f + 3.5f * effort);
+
+    const unsigned cw = ((f->variant <= 2 ? f->variant : 0) * 2) + (f->shiny ? 1 : 0);
+    const uint16_t *ramp = sp->colourways[cw];
+
+    /* 稀有鱼的尾迹 */
+    if (sp->rarity >= 2) {
+        for (unsigned i = 3; i < 24; i += 4) {
+            const lpt_t *p = &f->path[(f->head + LEGACY_HIST - i) & (LEGACY_HIST - 1)];
+            put_px(fb, (int)p->x, (int)p->y + ((i & 4) ? 5 : -5),
+                   fade565(ramp[3], 190 - i * 6));
+        }
+    }
+
+    const unsigned frame = ((unsigned)(f->tail_phase * 4.0f / 6.2831853f)) & 3;
+    const uint16_t *pixels = sp->sprites + frame * sp->width * sp->height;
+
+    const float inv_size = 1.0f / body;
+    const float inv_w = 1.0f / (float)sp->width;
+    const float half_w = sp->width * body * 0.5f;
+    const float half_h = sp->height * body * 0.5f;
+    const float flex = fabsf(tail) * growth;
+    const int dx = (int)(half_w * fabsf(cs) + (half_h + flex) * fabsf(sn)) + 3;
+    const int dy = (int)(half_w * fabsf(sn) + (half_h + flex) * fabsf(cs)) + 3;
+
+    int first_y = (int)py - dy, last_y = (int)py + dy;
+    int first_x = (int)px - dx, last_x = (int)px + dx;
+    if (first_y < 0) first_y = 0;
+    if (first_x < 0) first_x = 0;
+    if (last_y > LH - 1) last_y = LH - 1;
+    if (last_x > LW - 1) last_x = LW - 1;
+
+    /* 尾巴弯曲量按“源列”计算（不是目标像素） */
+    float bend[64];
+    for (int sx = 0; sx < sp->width && sx < 64; sx++) {
+        const float spine = (float)sx - sp->width * 0.5f;
+        const float rear = clampf((-spine * inv_w - 0.18f) * 3.125f, 0.0f, 1.0f);
+        bend[sx] = tail * rear * rear * growth;
+    }
+
+    for (int y = first_y; y <= last_y; y++) {
+        const float yy = (float)y - py;
+        for (int x = first_x; x <= last_x; x++) {
+            const float xx = (float)x - px;
+            const float along = (xx * cs + yy * sn) * face;
+            const float sample_x = along * inv_size + sp->width * 0.5f + 0.5f;
+            if (sample_x < 0.0f || sample_x >= (float)sp->width) {
+                continue;
+            }
+            const int sx = (int)sample_x;
+            const float offset = (yy * cs - xx * sn) - bend[sx];
+            const float sample_y = offset * inv_size + sp->height * 0.5f + 0.5f;
+            if (sample_y < 0.0f || sample_y >= (float)sp->height) {
+                continue;
+            }
+            const int sy = (int)sample_y;
+            uint16_t color = pixels[sy * sp->width + sx];
+            if (color == 0) {
+                continue;
+            }
+            /* 色型替换（上游 stage 3） */
+            if (cw && color != 0xf7ff) {
+                for (unsigned shade = 0; shade < 5; shade++) {
+                    if (color == sp->colourways[0][shade]) {
+                        color = ramp[shade];
+                        break;
+                    }
+                }
+            }
+            fb[y * LW + x] = swap16(color);
+        }
+    }
+}
+
+/* ---------------- 游动（上游 aquarium.cpp swim() 的简化移植） ---------------- */
+
+static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
+{
+    if (!f->used) {
+        return;
+    }
+    const legacy_species_t *sp = &fish_db[f->species];
+    const float growth = fish_scale_growth(f->growth);
+    const float size = 1.48f * growth;
+    const float half_w = size * sp->width * 0.5f;
+    const float half_h = size * sp->height * 0.5f;
+    const float margin = half_w + 3.0f;
+    const float vert = half_h + 4.0f;
+
+    if (f->x <= margin + 3.0f) f->facing_right = 1;
+    if (f->x >= (float)LW - margin - 3.0f) f->facing_right = 0;
+
+    if (now >= f->next_turn || fabsf(f->x - f->goal_x) < 9.0f) {
+        if (f->x < 54.0f) {
+            f->facing_right = 1;
+        } else if (f->x > (float)LW - 54.0f) {
+            f->facing_right = 0;
+        } else if ((esp_random() % 100) < 22) {
+            f->facing_right = !f->facing_right;
+        }
+        f->goal_x = clampf(f->x + (f->facing_right ? 1.0f : -1.0f) * (58.0f + (float)(esp_random() % 100)),
+                           25.0f, (float)LW - 25.0f);
+        f->next_turn = now + 1950 + esp_random() % 3600;
+        f->cruise = 0.72f + 0.006f * (float)(esp_random() % 101);
+        f->depth = 64.0f + (float)(esp_random() % 76);
+    }
+
+    const float phase = (float)(now % 240000) * 0.001f + (float)slot * 2.17f;
+    float speed = 23.0f + (float)sp->rarity * 5.0f + (float)slot;
+    float ty = f->depth + 7.0f * wave(phase * (1.0f + (float)sp->rarity * 0.15f));
+
+    /* 物种特有的水层 / 速度（上游 swim() 的 switch 摘录） */
+    switch (f->species) {
+    case 0: ty = 71.0f + slot * 8.0f + 3.0f * wave(phase); break;
+    case 1: speed = wave(phase * 0.66f) > 0.56f ? 3.0f : 25.0f;
+            ty = f->depth + 16.0f * wave(phase * 0.78f); break;
+    case 7: speed = wave(phase * 1.6f) > 0.37f ? 0.0f : 23.0f; ty = 217.0f; break;
+    case 9: speed = 37.0f; ty = f->depth + 22.0f * wave(phase * 0.41f); break;
+    case 12: ty = 145.0f + 16.0f * wave(phase * 0.56f); speed = 26.0f; break;
+    case 13: ty = 161.0f + 12.0f * wave(phase * 0.87f); speed = 20.0f; break;
+    case 14: ty = 119.0f + 27.0f * wave(phase * 0.47f); speed = 31.0f; break;
+    case 15: ty = 123.0f + 36.0f * wave(phase * 0.25f); speed = 17.0f; break;
+    case 16: ty = 188.0f + 6.0f * wave(phase * 0.6f); speed = 24.0f; break;
+    case 17: ty = 76.0f + 10.0f * wave(phase * 0.73f); speed = 34.0f; break;
+    case 18: ty = 124.0f + 8.0f * wave(phase * 0.51f); speed = 23.0f; break;
+    case 19: ty = f->depth + 9.0f * wave(phase * 0.88f); speed = 18.0f + 17.0f * swim_effort(f); break;
+    case 20: ty = 181.0f + 8.0f * wave(phase * 0.42f); speed = 20.0f; break;
+    case 21: ty = 164.0f + 13.0f * wave(phase * 0.48f); speed = 14.0f; break;
+    case 22: ty = f->depth + 9.0f * wave(phase * 0.57f); speed = 21.0f; break;
+    case 23: ty = 132.0f + 18.0f * wave(phase * 0.48f); speed = 32.0f; break;
+    case 24: ty = 188.0f + 6.0f * wave(phase * 0.6f); speed = 17.0f; break;
+    case 25: ty = f->depth + 6.0f * wave(phase * 0.68f); speed = 22.0f; break;
+    case 26: ty = 146.0f + 12.0f * wave(phase * 0.37f); speed = 28.0f; break;
+    case 27: ty = f->depth + 16.0f * wave(phase * 0.32f); speed = 18.0f; break;
+    default: break;
+    }
+
+    const float vx_t = clampf((f->goal_x - f->x) * 1.3f, -speed, speed);
+    f->vx += (vx_t - f->vx) * (dt * 3.7f);
+    if (fabsf(f->vx) > 5.0f) {
+        f->facing_right = f->vx > 0.0f;
+    }
+    const float vy_t = clampf((ty - f->y) * 1.4f, -speed, speed);
+    f->vy += (vy_t - f->vy) * (dt * 2.9f);
+
+    f->x += f->vx * dt;
+    f->y += f->vy * dt;
+    f->x = clampf(f->x, margin, (float)LW - margin);
+    f->y = clampf(f->y, vert, (float)LH - vert - 6.0f);
+
+    const float effort = swim_effort(f);
+    f->tail_phase += dt * swim_beat(f->species) * (0.9f + 0.75f * effort);
+    if (f->tail_phase >= 6.2831853f) {
+        f->tail_phase -= 6.2831853f;
+    }
+
+    f->head = (uint8_t)((f->head + 1) & (LEGACY_HIST - 1));
+    f->path[f->head].x = f->x;
+    f->path[f->head].y = f->y;
+}
+
+/* ---------------- NVS 保存 ---------------- */
+
+static void save_roster(void)
+{
+    uint8_t count = 0;
+    for (int i = 0; i < LEGACY_MAX; i++) {
+        if (s_fish[i].used) {
+            count++;
+        }
+    }
+    uint8_t buf[1 + LEGACY_MAX * 8];
+    buf[0] = count;
+    int o = 1;
+    for (int i = 0; i < LEGACY_MAX; i++) {
+        const legacy_fish_t *f = &s_fish[i];
+        if (!f->used) {
+            continue;
+        }
+        buf[o + 0] = f->species;
+        buf[o + 1] = f->variant;
+        buf[o + 2] = f->shiny;
+        buf[o + 3] = f->marked;
+        memcpy(&buf[o + 4], &f->growth, 4);
+        o += 8;
+    }
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    nvs_set_blob(h, NVS_KEY, buf, (size_t)o);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void load_roster(void)
+{
+    memset(s_fish, 0, sizeof(s_fish));
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    uint8_t buf[1 + LEGACY_MAX * 8];
+    size_t len = sizeof(buf);
+    esp_err_t err = nvs_get_blob(h, NVS_KEY, buf, &len);
+    nvs_close(h);
+    if (err != ESP_OK || len < 1) {
+        return;
+    }
+    uint8_t count = buf[0];
+    if (count > LEGACY_MAX) {
+        count = LEGACY_MAX;
+    }
+    for (int i = 0; i < count && (size_t)(1 + i * 8 + 8) <= len; i++) {
+        const uint8_t *p = buf + 1 + i * 8;
+        legacy_fish_t *f = &s_fish[i];
+        f->used = 1;
+        f->species = p[0];
+        f->variant = p[1];
+        f->shiny = p[2];
+        f->marked = p[3];
+        memcpy(&f->growth, p + 4, 4);
+        if (f->species >= 28) {
+            f->species = 0;
+        }
+        if (f->variant > 2) {
+            f->variant = 0;
+        }
+        if (f->growth > LEGACY_ADULT) {
+            f->growth = LEGACY_ADULT;
+        }
+        f->id = s_next_id++;
+        f->x = 40.0f + (float)(esp_random() % 160);
+        f->y = 70.0f + (float)(esp_random() % 110);
+        f->depth = f->y;
+        f->goal_x = f->x;
+        f->facing_right = (esp_random() & 1) ? 1 : 0;
+        f->cruise = 0.85f;
+        f->tail_phase = (float)(esp_random() % 628) * 0.01f;
+        f->head = 0;
+        for (int k = 0; k < LEGACY_HIST; k++) {
+            f->path[k].x = f->x;
+            f->path[k].y = f->y;
+        }
+    }
+}
+
+/* ---------------- 对外接口 ---------------- */
+
+bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour)
+{
+    if (species >= 28) {
+        return false;
+    }
+    if (size > 4) {
+        size = 4;
+    }
+    if (colour > 2) {
+        colour = 0;
+    }
+    int slot = -1;
+    for (int i = 0; i < LEGACY_MAX; i++) {
+        if (!s_fish[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return false;
+    }
+    legacy_fish_t *f = &s_fish[slot];
+    memset(f, 0, sizeof(*f));
+    f->used = 1;
+    f->species = species;
+    f->variant = colour;
+    f->shiny = 0;
+    f->marked = 0;
+    f->growth = (uint32_t)size * (LEGACY_ADULT / 4);
+    f->id = s_next_id++;
+    f->x = 40.0f + (float)(esp_random() % 160);
+    f->y = 70.0f + (float)(esp_random() % 110);
+    f->depth = f->y;
+    f->goal_x = f->x;
+    f->facing_right = (esp_random() & 1) ? 1 : 0;
+    f->cruise = 0.85f;
+    f->tail_phase = (float)(esp_random() % 628) * 0.01f;
+    for (int k = 0; k < LEGACY_HIST; k++) {
+        f->path[k].x = f->x;
+        f->path[k].y = f->y;
+    }
+    save_roster();
+    printf("fish: add species=%u size=%u colour=%u -> slot %d\n", species, size, colour, slot);
+    return true;
+}
+
+void fish_legacy_clear(void)
+{
+    memset(s_fish, 0, sizeof(s_fish));
+    uint8_t buf[1] = { 0 };
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_blob(h, NVS_KEY, buf, 1);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+uint8_t fish_legacy_count(void)
+{
+    uint8_t n = 0;
+    for (int i = 0; i < LEGACY_MAX; i++) {
+        if (s_fish[i].used) {
+            n++;
+        }
+    }
+    return n;
+}
+
+/* ---------------- 任务 ---------------- */
+
+static void legacy_task(void *arg)
+{
+    (void)arg;
+    int64_t boot_us = esp_timer_get_time();
+    int64_t last_us = boot_us;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(LEGACY_PERIOD_MS));
+        if (fish_legacy_count() == 0) {
+            continue;
+        }
+        const int64_t now_us = esp_timer_get_time();
+        float dt = (float)(now_us - last_us) / 1000000.0f;
+        last_us = now_us;
+        if (dt > 0.1f) {
+            dt = 0.1f;
+        }
+        const int64_t vf = video_stream_last_frame_us();
+        const bool idle = (vf == 0) ? ((now_us - boot_us) > LEGACY_IDLE_US)
+                                    : ((now_us - vf) > LEGACY_IDLE_US);
+        if (!idle || menu_is_active()) {
+            continue;
+        }
+        const uint32_t now_ms = (uint32_t)(now_us / 1000);
+        for (int i = 0; i < LEGACY_MAX; i++) {
+            update_fish(&s_fish[i], dt, now_ms, i);
+        }
+        uint16_t *fb = lcd_get_buffer();
+        if (fb == NULL) {
+            continue;
+        }
+        memset(fb, 0, LW * LH * 2);
+        for (int i = 0; i < LEGACY_MAX; i++) {
+            draw_fish(fb, &s_fish[i]);
+        }
+        lcd_flush();
+    }
+}
+
+bool fish_legacy_start(void)
+{
+    if (s_started) {
+        return true;
+    }
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        nvs_flash_init();
+    }
+    load_roster();
+    printf("fish: loaded %u fish from NVS\n", fish_legacy_count());
+    s_started = true;
+    return xTaskCreate(legacy_task, "fish_legacy", 6144, NULL, 3, NULL) == pdPASS;
+}

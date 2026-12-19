@@ -24,6 +24,7 @@
 #include "video_stream.h"
 #include "wifi_prov.h"
 #include "fish_version.h"
+#include "fish_legacy.h"
 #include "wifi_net.h"
 
 #define NET_UDP_PORT      7000
@@ -119,6 +120,18 @@ static void tcp_feed(const uint8_t *data, size_t len)
             if (s_got >= s_need) {
                 if (s_type == VPROTO_TYPE_JPEG) {
                     video_show_jpeg(s_payload, s_need, s_w, s_h);
+                } else if (s_type == VPROTO_TYPE_CFG && s_need > 5 &&
+                           memcmp(s_payload, "FISH ", 5) == 0) {
+                    /* WiFi TCP 加鱼：只回 ACK，不回文本（PC 的 TCP 只读 ACK） */
+                    char tbuf[48];
+                    int sp = -1, sz = 1, col = 0;
+                    size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                    memcpy(tbuf, s_payload, n);
+                    tbuf[n] = '\0';
+                    if (sscanf(tbuf, "FISH %d %d %d", &sp, &sz, &col) == 3 &&
+                        sp >= 0 && sp < 28) {
+                        fish_legacy_add((uint8_t)sp, (uint8_t)sz, (uint8_t)col);
+                    }
                 }
                 tcp_send_ack();
                 s_state = NST_SYNC;

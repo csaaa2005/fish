@@ -64,6 +64,10 @@ type
     FEdWifiPass: TEdit;
     FbtnWifi: TButton;
     FbtnWifiScan: TButton;
+    FcbFishSpecies: TComboBox;
+    FcbFishSize: TComboBox;
+    FcbFishColor: TComboBox;
+    FbtnFishAdd: TButton;
     { 扫描列表中每个 SSID 的原始字节（发配置时原样回传给设备） }
     FWifiRaw: array of RawByteString;
 
@@ -97,6 +101,7 @@ type
     procedure StretchChange(Sender: TObject);
     procedure FormMouseWheel(Sender: TObject; Shift: TShiftState;
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+    procedure BtnFishAddClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -477,6 +482,99 @@ begin
   FbtnWifi.Width := 48;
   FbtnWifi.OnClick := BtnWifiClick;
 
+  gb := TGroupBox.Create(Self);
+  gb.Parent := Self;
+  gb.Caption := T('鱼缸（通过 USB 放鱼，设备保存）', 'Fish tank (add via USB, saved on device)');
+  gb.Left := 12;
+  gb.Top := 382;
+  gb.Width := 430;
+  gb.Height := 78;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := T('种类', 'Species');
+  lbl.Left := 12;
+  lbl.Top := 26;
+
+  FcbFishSpecies := TComboBox.Create(Self);
+  FcbFishSpecies.Parent := gb;
+  FcbFishSpecies.Left := 54;
+  FcbFishSpecies.Top := 22;
+  FcbFishSpecies.Width := 120;
+  FcbFishSpecies.Style := csDropDownList;
+  FcbFishSpecies.Items.Add('布尔灯鱼');
+  FcbFishSpecies.Items.Add('堆栈水母');
+  FcbFishSpecies.Items.Add('黄金溢出指针');
+  FcbFishSpecies.Items.Add('碎片小虾');
+  FcbFishSpecies.Items.Add('灯笼死锁鱼');
+  FcbFishSpecies.Items.Add('利维坦GC巨鲸');
+  FcbFishSpecies.Items.Add('像素河豚');
+  FcbFishSpecies.Items.Add('寄存器寄居蟹');
+  FcbFishSpecies.Items.Add('频闪蝴蝶鱼');
+  FcbFishSpecies.Items.Add('几何折纸鳐');
+  FcbFishSpecies.Items.Add('薛定谔猫鱼');
+  FcbFishSpecies.Items.Add('边界回声鱼');
+  FcbFishSpecies.Items.Add('游标鹦嘴鱼');
+  FcbFishSpecies.Items.Add('链路海鳝');
+  FcbFishSpecies.Items.Add('位面刺尾鱼');
+  FcbFishSpecies.Items.Add('矢量翻车鱼');
+  FcbFishSpecies.Items.Add('键帽虾虎鱼');
+  FcbFishSpecies.Items.Add('指令飞鱼');
+  FcbFishSpecies.Items.Add('断层斧腹鱼');
+  FcbFishSpecies.Items.Add('镜栅玻璃鱿');
+  FcbFishSpecies.Items.Add('热端甲鲶');
+  FcbFishSpecies.Items.Add('冒号海马');
+  FcbFishSpecies.Items.Add('中断狮子鱼');
+  FcbFishSpecies.Items.Add('收发长吻鱼');
+  FcbFishSpecies.Items.Add('空格比目鱼');
+  FcbFishSpecies.Items.Add('校验箱鲀');
+  FcbFishSpecies.Items.Add('反相刀鱼');
+  FcbFishSpecies.Items.Add('时钟皇带鱼');
+  FcbFishSpecies.ItemIndex := 0;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := T('大小', 'Size');
+  lbl.Left := 182;
+  lbl.Top := 26;
+
+  FcbFishSize := TComboBox.Create(Self);
+  FcbFishSize.Parent := gb;
+  FcbFishSize.Left := 220;
+  FcbFishSize.Top := 22;
+  FcbFishSize.Width := 62;
+  FcbFishSize.Style := csDropDownList;
+  FcbFishSize.Items.Add(T('幼体', 'Baby'));
+  FcbFishSize.Items.Add(T('小', 'Small'));
+  FcbFishSize.Items.Add(T('中', 'Medium'));
+  FcbFishSize.Items.Add(T('大', 'Large'));
+  FcbFishSize.Items.Add(T('成体', 'Adult'));
+  FcbFishSize.ItemIndex := 2;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := T('颜色', 'Color');
+  lbl.Left := 290;
+  lbl.Top := 26;
+
+  FcbFishColor := TComboBox.Create(Self);
+  FcbFishColor.Parent := gb;
+  FcbFishColor.Left := 330;
+  FcbFishColor.Top := 22;
+  FcbFishColor.Width := 56;
+  FcbFishColor.Style := csDropDownList;
+  FcbFishColor.Items.Add(T('原色', 'Original'));
+  FcbFishColor.Items.Add(T('暖色', 'Warm'));
+  FcbFishColor.Items.Add(T('冷色', 'Cool'));
+  FcbFishColor.ItemIndex := 0;
+
+  FbtnFishAdd := TButton.Create(Self);
+  FbtnFishAdd.Parent := gb;
+  FbtnFishAdd.Caption := T('放鱼', 'Add');
+  FbtnFishAdd.Left := 394;
+  FbtnFishAdd.Top := 20;
+  FbtnFishAdd.Width := 34;
+  FbtnFishAdd.OnClick := BtnFishAddClick;
   FStatusBar := TStatusBar.Create(Self);
   FStatusBar.Parent := Self;
   FStatusBar.SimpleText := T('就绪', 'Ready');
@@ -486,7 +584,7 @@ begin
   ConnChange(nil);
 
   ClientWidth := 456;
-  ClientHeight := 400;
+  ClientHeight := 480;
 end;
 
 procedure TFormMain.SetDoubleBufferedRec(Ctrl: TWinControl);
@@ -1229,6 +1327,30 @@ begin
     [FStream.FPS, FStream.LastSize]);
 end;
 
+procedure TFormMain.BtnFishAddClick(Sender: TObject);
+var
+  sp, sz, col: Integer;
+  resp: RawByteString;
+begin
+  sp := FcbFishSpecies.ItemIndex;
+  if sp < 0 then
+    Exit;
+  sz := FcbFishSize.ItemIndex;
+  if sz < 0 then
+    sz := 2;
+  col := FcbFishColor.ItemIndex;
+  if col < 0 then
+    col := 0;
+  if SendCfgAndRead(AnsiString(Format('FISH %d %d %d', [sp, sz, col])), True, resp) then
+  begin
+    if Pos('FISHOK', string(resp)) > 0 then
+      FStatusBar.SimpleText := T('已放鱼：', 'Fish added: ') + FcbFishSpecies.Items[sp]
+    else
+      FStatusBar.SimpleText := T('放鱼失败（鱼缸已满？）', 'Add fish failed (tank full?)');
+  end
+  else
+    FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
 procedure TFormMain.BtnRefreshClick(Sender: TObject);
 begin
   RefreshPorts;

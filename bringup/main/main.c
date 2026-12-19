@@ -31,6 +31,7 @@
 #include "wifi_prov.h"
 #include "wifi_net.h"
 #include "fish_anim.h"
+#include "fish_legacy.h"
 
 /*
  * 上电时按住 SET 键（GPIO4）→ 调试模式：USB Serial/JTAG（有 COM 口和日志）
@@ -135,6 +136,7 @@ void app_main(void)
     /* 内置素材：鱼骨动画（无视频流时显示） */
     if (lcd_ok) {
         fish_anim_start();
+        fish_legacy_start();
     }
 
     /* 按键菜单 */

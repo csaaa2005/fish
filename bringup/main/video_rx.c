@@ -16,6 +16,7 @@
 
 #include "fish_version.h"
 #include "fish_ota.h"
+#include "fish_legacy.h"
 
 #include "video_proto.h"
 #include "video_stream.h"
@@ -169,6 +170,20 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         }
                         if (ok) {
                             s_ota_reboot = true;
+                        }
+                    } else if (s_need > 5 && memcmp(s_payload, "FISH ", 5) == 0) {
+                        /* 加鱼：payload = "FISH <species> <size> <colour>" */
+                        char tbuf[48];
+                        int sp = -1, sz = 1, col = 0;
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n);
+                        tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "FISH %d %d %d", &sp, &sz, &col) == 3) &&
+                                  sp >= 0 && sp < 28 &&
+                                  fish_legacy_add((uint8_t)sp, (uint8_t)sz, (uint8_t)col);
+                        const char *r = ok ? "FISHOK\n#END\n" : "FISHERR\n#END\n";
+                        if (s_writer != NULL) {
+                            s_writer(r, strlen(r));
                         }
                     } else if (!wifi_prov_handle_cfg(s_payload, s_need)) {
                         /* WiFi 配网文本（SSID=...\nPASS=...） */
