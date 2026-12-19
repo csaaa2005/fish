@@ -515,6 +515,14 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
         }
     }
 
+    /* 随时间长大（上游 growth += elapsed，成体 = 600000 ≈ 10 分钟；吃食另加 35000） */
+    if (f->growth < LEGACY_ADULT) {
+        f->growth += (uint32_t)(dt * 1000.0f);
+        if (f->growth > LEGACY_ADULT) {
+            f->growth = LEGACY_ADULT;
+        }
+    }
+
     const float effort = swim_effort(f);
     f->tail_phase += dt * swim_beat(f->species) * (0.9f + 0.75f * effort) * s_speed_mult[s_speed_level];
     if (f->tail_phase >= 6.2831853f) {
@@ -1141,6 +1149,11 @@ static void legacy_task(void *arg)
             continue;
         }
         const uint32_t now_ms = (uint32_t)(now_us / 1000);
+        static uint32_t s_last_save_ms = 0;
+        if ((uint32_t)(now_ms - s_last_save_ms) >= 30000u) {
+            s_last_save_ms = now_ms;
+            save_roster();   /* 把成长进度定期写回 NVS */
+        }
         tank_scene_update(now_ms);
         food_update(dt);
         for (int i = 0; i < LEGACY_MAX; i++) {
