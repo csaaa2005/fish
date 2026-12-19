@@ -30,6 +30,7 @@
 #include "menu.h"
 #include "wifi_prov.h"
 #include "wifi_net.h"
+#include "fish_anim.h"
 
 /*
  * 上电时按住 SET 键（GPIO4）→ 调试模式：USB Serial/JTAG（有 COM 口和日志）
@@ -131,6 +132,11 @@ void app_main(void)
         printf("wifi: skipped (debug mode)\n");
     }
 #endif
+    /* 内置素材：鱼骨动画（无视频流时显示） */
+    if (lcd_ok) {
+        fish_anim_start();
+    }
+
     /* 按键菜单 */
     if (lcd_ok) {
         menu_start();

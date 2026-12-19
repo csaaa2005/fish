@@ -1,4 +1,4 @@
-<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
     <PropertyGroup>
         <ProjectGuid>{7E1B9C42-2D8F-4B3A-9C61-5A7D3E2F8B10}</ProjectGuid>
         <MainSource>FishPCUpdater.dpr</MainSource>
