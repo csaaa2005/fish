@@ -183,14 +183,6 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (s_writer != NULL) {
                             s_writer(r, strlen(r));
                         }
-                    } else if (s_need > 5 && memcmp(s_payload, "MODE ", 5) == 0) {
-                        int m = -1;
-                        char tbuf[12];
-                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
-                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
-                        bool ok = (sscanf(tbuf, "MODE %d", &m) == 1) && fish_legacy_set_mode((uint8_t)m);
-                        const char *r = ok ? "MODEOK\n#END\n" : "MODEERR\n#END\n";
-                        if (s_writer != NULL) s_writer(r, strlen(r));
                     } else if (s_need > 5 && memcmp(s_payload, "FEED ", 5) == 0) {
                         int k = 0;
                         char tbuf[12];

@@ -47,9 +47,6 @@ void fish_legacy_set_sleep(bool sleep);
 bool fish_legacy_sleeping(void);
 /* 区域 0..3（青蓝/紫/珊瑚/白光），存 NVS */
 bool fish_legacy_set_region(uint8_t region);
-/* 显示模式：0 = 鱼骨动画，1 = 像素鱼缸（存 NVS） */
-bool fish_legacy_set_mode(uint8_t mode);
-uint8_t fish_legacy_display_mode(void);
 uint8_t fish_legacy_region(void);
 
 #ifdef __cplusplus

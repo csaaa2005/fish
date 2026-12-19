@@ -79,7 +79,6 @@ static uint16_t *s_custom = NULL;
 static void custom_save(void);
 static void custom_load(void);
 
-static uint8_t s_display_mode = 0;   /* 0 鱼骨 / 1 像素鱼 */
 static uint32_t s_startle_until = 0;
 static bool s_sleep = false;
 static legacy_fish_t s_fish[LEGACY_MAX];
@@ -677,26 +676,6 @@ static void food_update(float dt)
     }
 }
 
-bool fish_legacy_set_mode(uint8_t mode)
-{
-    if (mode > 1) {
-        return false;
-    }
-    s_display_mode = mode;
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, "mode", mode);
-        nvs_commit(h);
-        nvs_close(h);
-    }
-    printf("fish: display mode=%u (%s)\n", (unsigned)mode, mode ? "pixel" : "bone");
-    return true;
-}
-
-uint8_t fish_legacy_display_mode(void)
-{
-    return s_display_mode;
-}
 bool fish_legacy_set_region(uint8_t region)
 {
     if (region > 3) {
@@ -1007,9 +986,6 @@ static void legacy_task(void *arg)
     int64_t last_us = boot_us;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(LEGACY_PERIOD_MS));
-        if (s_display_mode != 1) {
-            continue;
-        }
         const int64_t now_us = esp_timer_get_time();
         float dt = (float)(now_us - last_us) / 1000000.0f;
         last_us = now_us;
@@ -1064,16 +1040,6 @@ bool fish_legacy_start(void)
         }
         if (region > 3) region = 0;
         tank_scene_set_region(region);
-    }
-    {
-        uint8_t m = 0;
-        nvs_handle_t h;
-        if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
-            size_t len = sizeof(m);
-            nvs_get_u8(h, "mode", &m);
-            nvs_close(h);
-        }
-        s_display_mode = (m <= 1) ? m : 0;
     }
     custom_load();
     load_roster();

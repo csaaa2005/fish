@@ -135,12 +135,8 @@ void app_main(void)
 #endif
     /* 内置素材：鱼骨动画（无视频流时显示） */
     if (lcd_ok) {
-        fish_anim_start();
-/* LegacyMemoryPool 鱼/布景：先回到鱼骨原始版，不启动；要恢复改成 1 */
-#define ENABLE_LEGACY_FISH 1   /* 1 = 启动像素鱼缸（可与鱼骨通过 MODE 切换） */
-#if ENABLE_LEGACY_FISH
+        /* 只显示像素鱼缸（鱼骨动画不再启动）；没有鱼时显示空缸布景 */
         fish_legacy_start();
-#endif
     }
 
     /* 按键菜单 */

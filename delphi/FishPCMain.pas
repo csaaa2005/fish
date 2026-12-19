@@ -74,8 +74,6 @@ type
     FcbFishRegion: TComboBox;
     FbtnFishRegion: TButton;
     FbtnFishFeed: TButton;
-    FcbFishMode: TComboBox;
-    FbtnFishMode: TButton;
     FbtnFishPaint: TButton;
     FbtnFishList: TButton;
     FbtnFishDel: TButton;
@@ -120,7 +118,6 @@ type
     procedure RefreshFishList;
     procedure BtnFishRegionClick(Sender: TObject);
     procedure BtnFishFeedClick(Sender: TObject);
-    procedure BtnFishModeClick(Sender: TObject);
     procedure BtnFishPaintClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
@@ -621,30 +618,6 @@ begin
   FbtnFishSpeed.Top := 60;
   FbtnFishSpeed.Width := 60;
   FbtnFishSpeed.OnClick := BtnFishSpeedClick;
-  lbl := TLabel.Create(Self);
-  lbl.Parent := gb;
-  lbl.Caption := T('显示', 'Show');
-  lbl.Left := 12;
-  lbl.Top := 96;
-
-  FcbFishMode := TComboBox.Create(Self);
-  FcbFishMode.Parent := gb;
-  FcbFishMode.Left := 54;
-  FcbFishMode.Top := 92;
-  FcbFishMode.Width := 90;
-  FcbFishMode.Style := csDropDownList;
-  FcbFishMode.Items.Add(T('鱼骨', 'Bone'));
-  FcbFishMode.Items.Add(T('像素鱼', 'Pixel fish'));
-  FcbFishMode.ItemIndex := 0;
-
-  FbtnFishMode := TButton.Create(Self);
-  FbtnFishMode.Parent := gb;
-  FbtnFishMode.Caption := T('应用', 'Apply');
-  FbtnFishMode.Left := 152;
-  FbtnFishMode.Top := 90;
-  FbtnFishMode.Width := 50;
-  FbtnFishMode.OnClick := BtnFishModeClick;
-
   FbtnFishPaint := TButton.Create(Self);
   FbtnFishPaint.Parent := gb;
   FbtnFishPaint.Caption := T('手绘鱼', 'Paint');
@@ -1552,25 +1525,6 @@ begin
   else
     FStatusBar.SimpleText := T('发送失败', 'Send failed');
 end;
-procedure TFormMain.BtnFishModeClick(Sender: TObject);
-var
-  m: Integer;
-  resp: RawByteString;
-begin
-  m := FcbFishMode.ItemIndex;
-  if m < 0 then
-    m := 0;
-  if SendCfgAndRead(AnsiString(Format('MODE %d', [m])), True, resp) then
-  begin
-    if Pos('MODEOK', string(resp)) > 0 then
-      FStatusBar.SimpleText := T('显示已切换：', 'Display switched: ') + FcbFishMode.Items[m]
-    else
-      FStatusBar.SimpleText := T('切换失败', 'Switch failed');
-  end
-  else
-    FStatusBar.SimpleText := T('发送失败', 'Send failed');
-end;
-
 procedure TFormMain.BtnFishPaintClick(Sender: TObject);
 var
   f: TFishPaintForm;
