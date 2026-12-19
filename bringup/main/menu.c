@@ -425,10 +425,13 @@ void menu_toast(const char *text, uint32_t ms)
     s_toast_pending = true;
 }
 
+#define MENU_TIMEOUT_MS  15000   /* 菜单无按键 15 秒后自动关闭，回到主画面 */
+
 static void menu_task(void *arg)
 {
     (void)arg;
     uint32_t last_redraw = 0;
+    uint32_t last_key = 0;
 
     keys_ui_init();
 
@@ -447,6 +450,10 @@ static void menu_task(void *arg)
             menu_draw();
         }
 
+        if (ev_up != EV_NONE || ev_dn != EV_NONE || ev_set != EV_NONE) {
+            last_key = now;
+        }
+
         if (!s_active) {
             if (ev_set == EV_SHORT) {
                 fish_legacy_feed(0);   /* 菜单关闭时：短按 SET（SW）= 喂食 */
@@ -454,6 +461,12 @@ static void menu_task(void *arg)
                 open_menu();
             }
             vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+
+        /* 菜单超时返回主画面 */
+        if ((s_scr != SCR_TOAST) && ((uint32_t)(now - last_key) >= MENU_TIMEOUT_MS)) {
+            close_menu();
             continue;
         }
 
