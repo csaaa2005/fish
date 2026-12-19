@@ -31,6 +31,7 @@
 
 #define TAG "fish_anim"
 
+static bool s_drawn = false;
 #define ANIM_PERIOD_MS   66                 /* ~15 fps */
 #define ANIM_IDLE_US     (3 * 1000 * 1000)  /* 无视频流 3 秒后开始 */
 #define ANIM_SPINE_N     6
@@ -102,6 +103,12 @@ static bool parse_pack(void)
 
 /* ---------------- 绘制 ---------------- */
 
+/* ST7789 要的是大端像素（高字节先发）；帧缓冲里存的是字节交换后的值 */
+static inline uint16_t swap16(uint16_t v)
+{
+    return (uint16_t)((v >> 8) | (v << 8));
+}
+
 static inline uint16_t blend565(uint16_t bg, uint16_t fg, uint8_t a)
 {
     int br = (bg >> 11) & 0x1F, bgc = (bg >> 5) & 0x3F, bb = bg & 0x1F;
@@ -152,7 +159,8 @@ static void draw_part(uint16_t *fb, const fb_part_t *p, float wx, float wy,
                 continue;
             }
             uint16_t *dst = &fb[y * LCD_W + x];
-            *dst = blend565(*dst, color, a);
+            uint16_t bg = swap16(*dst);
+            *dst = swap16(blend565(bg, color, a));
         }
     }
 }
@@ -214,9 +222,12 @@ static void fish_anim_task(void *arg)
 {
     (void)arg;
     if (!parse_pack()) {
+        ESP_LOGE(TAG, "pack parse failed");
         vTaskDelete(NULL);
         return;
     }
+    printf("fish_anim: pack ok (head %ux%u, vertebra %ux%u, rib %ux%u, tail %ux%u)\n",
+           s_head.w, s_head.h, s_vert.w, s_vert.h, s_rib.w, s_rib.h, s_tail.w, s_tail.h);
 
     int64_t boot_us = esp_timer_get_time();
     int64_t last_t = boot_us;
@@ -254,8 +265,13 @@ static void fish_anim_task(void *arg)
             x = (float)LCD_W + 20.0f;
         }
 
+        bool first = !s_drawn;
+        s_drawn = true;
         draw_fish(fb, x, phase);
         lcd_flush();
+        if (first) {
+            printf("fish_anim: first frame drawn\n");
+        }
     }
 }
 
