@@ -310,19 +310,12 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
     const float margin = half_w + 3.0f;
     const float vert = half_h + 4.0f;
 
-    if (f->x <= margin + 3.0f) f->facing_right = 1;
-    if (f->x >= (float)LW - margin - 3.0f) f->facing_right = 0;
-
     if (now >= f->next_turn || fabsf(f->x - f->goal_x) < 9.0f) {
-        if (f->x < 54.0f) {
-            f->facing_right = 1;
-        } else if (f->x > (float)LW - 54.0f) {
-            f->facing_right = 0;
-        } else if ((esp_random() % 100) < 22) {
+        if ((esp_random() % 100) < 22) {
             f->facing_right = !f->facing_right;
         }
-        f->goal_x = clampf(f->x + (f->facing_right ? 1.0f : -1.0f) * (58.0f + (float)(esp_random() % 100)),
-                           25.0f, (float)LW - 25.0f);
+        /* 目标可以超出屏幕：鱼会游出边界，再从另一侧进入 */
+        f->goal_x = f->x + (f->facing_right ? 1.0f : -1.0f) * (58.0f + (float)(esp_random() % 100));
         f->next_turn = now + 1950 + esp_random() % 3600;
         f->cruise = 0.72f + 0.006f * (float)(esp_random() % 101);
         f->depth = 64.0f + (float)(esp_random() % 110);
@@ -431,7 +424,14 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
 
     f->x += f->vx * dt;
     f->y += f->vy * dt;
-    f->x = clampf(f->x, margin, (float)LW - margin);
+    /* 穿出边界 → 从另一侧再进来 */
+    if (f->x > (float)LW + margin + 8.0f) {
+        f->x = -margin - 8.0f;
+        for (int k = 0; k < LEGACY_HIST; k++) { f->path[k].x = f->x; f->path[k].y = f->y; }
+    } else if (f->x < -margin - 8.0f) {
+        f->x = (float)LW + margin + 8.0f;
+        for (int k = 0; k < LEGACY_HIST; k++) { f->path[k].x = f->x; f->path[k].y = f->y; }
+    }
     f->y = clampf(f->y, vert, (float)LH - vert - 6.0f);
     if (food >= 0 && s_food[food].live) {
         const float dx = s_food[food].x - f->x, dy = s_food[food].y - f->y;
