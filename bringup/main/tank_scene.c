@@ -92,14 +92,35 @@ static void line2(uint16_t *fb, int x0, int y0, int x1, int y1, uint16_t color)
 
 static uint16_t s_primary, s_secondary, s_crest, s_reflect;
 static bool s_colors_ready = false;
+static uint8_t s_region = 0;
+
+void tank_scene_set_region(uint8_t region)
+{
+    if (region > 3) region = 0;
+    s_region = region;
+    s_colors_ready = false;
+}
+
+uint8_t tank_scene_region(void)
+{
+    return s_region;
+}
 
 static void scene_colors_init(void)
 {
     if (s_colors_ready) return;
-    s_primary = rgb565(0, 243, 255);
-    s_secondary = rgb565(37, 107, 136);
-    s_crest = rgb565(46, 151, 255);
-    s_reflect = rgb565(52, 107, 207);
+    switch (s_region) {
+    case 0: s_primary = rgb565(0, 243, 255); s_secondary = rgb565(37, 107, 136); break;
+    case 1: s_primary = rgb565(77, 77, 255); s_secondary = rgb565(176, 38, 255); break;
+    case 2: s_primary = rgb565(255, 176, 0); s_secondary = rgb565(255, 0, 127); break;
+    default: s_primary = rgb565(255, 255, 255); s_secondary = rgb565(57, 255, 20); break;
+    }
+    switch (s_region) {
+    case 0: s_crest = rgb565(46, 151, 255); s_reflect = rgb565(52, 107, 207); break;
+    case 1: s_crest = rgb565(67, 113, 247); s_reflect = rgb565(59, 76, 176); break;
+    case 2: s_crest = rgb565(42, 137, 251); s_reflect = rgb565(54, 93, 200); break;
+    default: s_crest = rgb565(89, 155, 251); s_reflect = rgb565(68, 104, 191); break;
+    }
     s_colors_ready = true;
 }
 
@@ -263,6 +284,8 @@ static void weed_point(unsigned id, float t, float phase, uint32_t now, float *o
     unsigned clump = id / 3, stalk = id % 3;
     float side = (float)((int)stalk - 1);
     float height = weed_heights[clump] * (stalk == 1 ? 1.0f : (stalk == 0 ? .69f : .83f));
+    if (s_region == 1) height *= .83f;
+    if (s_region == 3) height *= .46f;
     height *= 1.18f;
     float current = clampf(w_slope, -.35f, .35f) * 42.0f;
     float sway = wave(phase * 1.47f + clump * .95f - t * 2.1f) * 6.0f +
@@ -277,11 +300,67 @@ static void weed_point(unsigned id, float t, float phase, uint32_t now, float *o
     (void)now;
 }
 
+/* ---------- 区域 1/2/3 的海床物件（上游 render.cpp） ---------- */
+static void basalt_draw(uint16_t *fb, int x, int y, int w, int h)
+{
+    const uint16_t face = rgb565(57, 62, 101), rim = rgb565(109, 119, 162);
+    const int top = y - h, half = w / 2, foot = w * 4 / 5;
+    line2(fb, x - half, top, x + 1, top - 2, rim);
+    line2(fb, x + 1, top - 2, x + half, top, face);
+    line2(fb, x - half, top, x - foot, y - 1, face);
+    line2(fb, x + half, top, x + foot, y - 1, fade565(face, 169));
+    line2(fb, x + 1, top + 2, x + 2, y - 3, fade565(rim, 137));
+    for (int row = 6; row < h - 2; row += 14) {
+        int edge = x - half - row * w / (h * 3);
+        line2(fb, edge, top + row, edge + w / 4, top + row - 1, fade565(rim, 162));
+    }
+}
+
+static void coral_fan(uint16_t *fb, int x, int y, int height, int lean)
+{
+    const uint16_t stalk = rgb565(171, 68, 99);
+    const uint16_t branch = rgb565(218, 99, 109);
+    const uint16_t tip = rgb565(247, 171, 118);
+    for (int ray = -2; ray <= 2; ray++) {
+        int tx = x + lean + ray * height / 4;
+        int ty = y - height + (ray * ray * height) / 20;
+        int mx = (x + tx) / 2, my = (y + ty) / 2;
+        line2(fb, x, y, mx, my, stalk);
+        line2(fb, mx, my, tx, ty, branch);
+        for (int side = -1; side <= 1; side += 2) {
+            int fx = tx + side * (height / 7);
+            line2(fb, mx, my, fx, ty + height / 6, branch);
+            line2(fb, fx, ty + height / 6, fx + side * 2, ty + height / 6 - 4, tip);
+        }
+        px(fb, tx, ty - 1, tip);
+    }
+}
+
+static void platform_draw(uint16_t *fb, int x, int y, int w, int h)
+{
+    const uint16_t far = rgb565(38, 70, 73), near = rgb565(73, 121, 111), corner = rgb565(133, 175, 143);
+    int depth = w / 4;
+    line2(fb, x - w, y, x, y - h, far);
+    line2(fb, x, y - h, x + w, y, far);
+    line2(fb, x - w, y, x, y + h, near);
+    line2(fb, x, y + h, x + w, y, near);
+    line2(fb, x - w, y, x - w, y + depth / 2, far);
+    line2(fb, x, y + h, x, y + h + depth / 2, far);
+    line2(fb, x + w, y, x + w, y + depth / 2, far);
+    line2(fb, x - w, y + depth / 2, x, y + h + depth / 2, far);
+    line2(fb, x, y + h + depth / 2, x + w, y + depth / 2, far);
+    px(fb, x - w, y, corner);
+    px(fb, x + w, y, corner);
+}
 static void bottom_draw(uint16_t *fb, uint32_t now)
 {
-    const uint16_t stem = rgb565(46, 126, 89);
-    const uint16_t leaf = rgb565(111, 210, 136);
-    const uint16_t tip = rgb565(191, 235, 151);
+    uint16_t stem, leaf, tip;
+    switch (s_region) {
+    case 0: stem = rgb565(46, 126, 89); leaf = rgb565(111, 210, 136); tip = rgb565(191, 235, 151); break;
+    case 1: stem = rgb565(55, 79, 145); leaf = rgb565(122, 145, 230); tip = rgb565(174, 184, 244); break;
+    case 2: stem = rgb565(156, 53, 91); leaf = rgb565(250, 137, 115); tip = rgb565(255, 198, 122); break;
+    default: stem = rgb565(45, 92, 98); leaf = rgb565(147, 194, 169); tip = rgb565(192, 213, 186); break;
+    }
     const float s = (float)LW / 320.0f;
     const float phase = (float)(now % 360000) * .001f;
 
@@ -293,11 +372,34 @@ static void bottom_draw(uint16_t *fb, uint32_t now)
         if (x % 12 == 0) line2(fb, x, y + 7, x + 3, y + 7, fade565(stem, 115));
     }
 
-    /* 石头（区域 0） */
-    stone_draw(fb, (int)(28 * s), 212, (int)(47 * s), 16, fade565(leaf, 160), fade565(s_secondary, 145));
-    stone_draw(fb, (int)(81 * s), 218, (int)(29 * s), 11, fade565(leaf, 135), fade565(s_secondary, 130));
-    stone_draw(fb, (int)(224 * s), 216, (int)(40 * s), 15, fade565(leaf, 135), fade565(s_secondary, 140));
-    stone_draw(fb, (int)(286 * s), 208, (int)(56 * s), 22, fade565(leaf, 155), fade565(s_secondary, 158));
+    /* 海床物件（按区域） */
+    if (s_region == 0) {
+        stone_draw(fb, (int)(28 * s), 212, (int)(47 * s), 16, fade565(leaf, 160), fade565(s_secondary, 145));
+        stone_draw(fb, (int)(81 * s), 218, (int)(29 * s), 11, fade565(leaf, 135), fade565(s_secondary, 130));
+        stone_draw(fb, (int)(224 * s), 216, (int)(40 * s), 15, fade565(leaf, 135), fade565(s_secondary, 140));
+        stone_draw(fb, (int)(286 * s), 208, (int)(56 * s), 22, fade565(leaf, 155), fade565(s_secondary, 158));
+    } else if (s_region == 1) {
+        basalt_draw(fb, (int)(14 * s), 227, (int)(16 * s), 53);
+        basalt_draw(fb, (int)(33 * s), 229, (int)(19 * s), 37);
+        basalt_draw(fb, (int)(53 * s), 227, (int)(12 * s), 20);
+        basalt_draw(fb, (int)(86 * s), 228, (int)(15 * s), 15);
+        basalt_draw(fb, (int)(233 * s), 229, (int)(12 * s), 17);
+        basalt_draw(fb, (int)(266 * s), 228, (int)(20 * s), 30);
+        basalt_draw(fb, (int)(286 * s), 228, (int)(15 * s), 53);
+        basalt_draw(fb, (int)(304 * s), 229, (int)(18 * s), 68);
+    } else if (s_region == 2) {
+        coral_fan(fb, (int)(33 * s), 229, 57, -2);
+        coral_fan(fb, (int)(78 * s), 228, 29, 3);
+        coral_fan(fb, (int)(214 * s), 231, 25, -2);
+        coral_fan(fb, (int)(264 * s), 228, 62, 2);
+        coral_fan(fb, (int)(295 * s), 229, 34, 2);
+    } else {
+        platform_draw(fb, (int)(34 * s), 223, (int)(32 * s), 6);
+        platform_draw(fb, (int)(96 * s), 228, (int)(21 * s), 5);
+        platform_draw(fb, (int)(160 * s), 226, (int)(30 * s), 5);
+        platform_draw(fb, (int)(239 * s), 220, (int)(24 * s), 6);
+        platform_draw(fb, (int)(290 * s), 226, (int)(27 * s), 5);
+    }
 
     /* 水草 18 根（6 丛 × 3 根） */
     for (unsigned i = 0; i < 18; i++) {
@@ -437,6 +539,77 @@ static void particles_draw(uint16_t *fb, uint32_t now)
     }
 }
 
+/* ---------------- 底栖生物（benthic.cpp drawBenthicSpecimen 的移植，stage 3） ---------------- */
+
+static void oval_fill(uint16_t *fb, int cx, int cy, int rx, int ry, uint16_t color)
+{
+    if (rx <= 0 || ry <= 0) return;
+    for (int dy = -ry; dy <= ry; dy++) {
+        int span = rx;
+        while (span > 0 && span * span * ry * ry + dy * dy * rx * rx > rx * rx * ry * ry) span--;
+        line2(fb, cx - span, cy + dy, cx + span, cy + dy, color);
+    }
+}
+
+static void bstroke(uint16_t *fb, int x, int y, float size, int dir,
+                    int a, int b, int p, int q, uint16_t color)
+{
+    line2(fb, x + (int)(dir * a * size), y + (int)(b * size),
+          x + (int)(dir * p * size), y + (int)(q * size), color);
+}
+
+static void benthic_draw(uint16_t *fb, int type, int x, int y, bool right, float size, unsigned foot)
+{
+    const uint16_t body = type == 0 ? rgb565(207, 119, 99) : rgb565(103, 180, 148);
+    const uint16_t edge = type == 0 ? rgb565(245, 175, 116) : rgb565(164, 224, 158);
+    const uint16_t shade = fade565(body, 128);
+    const int dir = right ? 1 : -1;
+    const int bx0 = x, by0 = y;
+#define BXI(v) (bx0 + (int)(dir * (v) * size))
+#define BYI(v) (by0 + (int)((v) * size))
+    if (type == 0) {
+        for (int i = -2; i <= 2; i++) {
+            int step = (i + (int)foot + 2) % 2;
+            bstroke(fb, x, y, size, dir, i * 3, -4, i * 5, 2 - step, body);
+            bstroke(fb, x, y, size, dir, i * 5, 2 - step, i * 5 - 2, 4 - step, edge);
+        }
+        oval_fill(fb, BXI(0), BYI(-5), (int)(11 * size + .5f), (int)(6 * size + .5f), shade);
+        oval_fill(fb, BXI(0), BYI(-7), (int)(9 * size + .5f), (int)(4 * size + .5f), body);
+        bstroke(fb, x, y, size, dir, -5, -10, 4, -10, edge);
+        bstroke(fb, x, y, size, dir, 7, -5, 13, -7, body);
+        bstroke(fb, x, y, size, dir, 13, -7, 15, -11, edge);
+        bstroke(fb, x, y, size, dir, 13, -7, 17, -8, edge);
+        bstroke(fb, x, y, size, dir, -6, -9, -5, -13, edge);
+        bstroke(fb, x, y, size, dir, 3, -10, 5, -13, edge);
+        px(fb, BXI(-5), BYI(-13), edge);
+        px(fb, BXI(5), BYI(-13), edge);
+    } else {
+        oval_fill(fb, BXI(-3), BYI(-7), (int)(8 * size + .5f), (int)(8 * size + .5f), shade);
+        oval_fill(fb, BXI(-4), BYI(-9), (int)(6 * size + .5f), (int)(6 * size + .5f), body);
+        bstroke(fb, x, y, size, dir, -8, -12, -3, -14, edge);
+        bstroke(fb, x, y, size, dir, -7, -9, -5, -12, edge);
+        bstroke(fb, x, y, size, dir, -5, -12, 1, -10, edge);
+        bstroke(fb, x, y, size, dir, 1, -10, 0, -5, edge);
+        bstroke(fb, x, y, size, dir, 0, -5, -4, -6, edge);
+        bstroke(fb, x, y, size, dir, -4, -6, -3, -9, edge);
+        oval_fill(fb, BXI(3), BYI(-1), (int)(12 * size + .5f), (int)(2 * size + .5f), body);
+        bstroke(fb, x, y, size, dir, 9, -1, 11, -8, edge);
+        bstroke(fb, x, y, size, dir, 12, -1, 15, -6, edge);
+        px(fb, BXI(11), BYI(-8 - (int)foot), edge);
+        px(fb, BXI(15), BYI(-6), edge);
+    }
+#undef BXI
+#undef BYI
+}
+
+static void benthic_all(uint16_t *fb, uint32_t now)
+{
+    const bool right = ((now / 3000) & 1) == 0;
+    const unsigned foot0 = (now / 170) & 1u;
+    const unsigned foot1 = (now / 340) & 1u;
+    benthic_draw(fb, 0, 82, LH - 1, right, 1.0f, foot0);
+    benthic_draw(fb, 1, 225, LH - 1 + 4, right, 1.0f, foot1);
+}
 /* ---------------- 对外接口 ---------------- */
 
 void tank_scene_update(uint32_t now_ms)
@@ -467,4 +640,5 @@ void tank_scene_draw(uint16_t *fb, uint32_t now_ms)
     bottom_draw(fb, now_ms);
     particles_draw(fb, now_ms);
     bubbles_draw(fb);
+    benthic_all(fb, now_ms);
 }

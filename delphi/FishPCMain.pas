@@ -1,4 +1,4 @@
-unit FishPCMain;
+﻿unit FishPCMain;
 
 interface
 
@@ -71,6 +71,9 @@ type
     FcbFishSpeed: TComboBox;
     FbtnFishSpeed: TButton;
     FLstFish: TListBox;
+    FcbFishRegion: TComboBox;
+    FbtnFishRegion: TButton;
+    FbtnFishFeed: TButton;
     FbtnFishList: TButton;
     FbtnFishDel: TButton;
     FFishSlots: array of Integer;
@@ -112,6 +115,8 @@ type
     procedure BtnFishListClick(Sender: TObject);
     procedure BtnFishDelClick(Sender: TObject);
     procedure RefreshFishList;
+    procedure BtnFishRegionClick(Sender: TObject);
+    procedure BtnFishFeedClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -633,6 +638,39 @@ begin
   FbtnFishDel.Top := 124;
   FbtnFishDel.Width := 60;
   FbtnFishDel.OnClick := BtnFishDelClick;
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := T('区域', 'Region');
+  lbl.Left := 236;
+  lbl.Top := 66;
+
+  FcbFishRegion := TComboBox.Create(Self);
+  FcbFishRegion.Parent := gb;
+  FcbFishRegion.Left := 274;
+  FcbFishRegion.Top := 62;
+  FcbFishRegion.Width := 70;
+  FcbFishRegion.Style := csDropDownList;
+  FcbFishRegion.Items.Add(T('青蓝', 'Blue'));
+  FcbFishRegion.Items.Add(T('紫', 'Purple'));
+  FcbFishRegion.Items.Add(T('珊瑚', 'Coral'));
+  FcbFishRegion.Items.Add(T('白光', 'White'));
+  FcbFishRegion.ItemIndex := 0;
+
+  FbtnFishRegion := TButton.Create(Self);
+  FbtnFishRegion.Parent := gb;
+  FbtnFishRegion.Caption := T('应用', 'Apply');
+  FbtnFishRegion.Left := 350;
+  FbtnFishRegion.Top := 60;
+  FbtnFishRegion.Width := 60;
+  FbtnFishRegion.OnClick := BtnFishRegionClick;
+
+  FbtnFishFeed := TButton.Create(Self);
+  FbtnFishFeed.Parent := gb;
+  FbtnFishFeed.Caption := T('喂食', 'Feed');
+  FbtnFishFeed.Left := 322;
+  FbtnFishFeed.Top := 154;
+  FbtnFishFeed.Width := 60;
+  FbtnFishFeed.OnClick := BtnFishFeedClick;
   FStatusBar := TStatusBar.Create(Self);
   FStatusBar.Parent := Self;
   FStatusBar.SimpleText := T('就绪', 'Ready');
@@ -1443,6 +1481,39 @@ begin
   end;
 end;
 
+procedure TFormMain.BtnFishFeedClick(Sender: TObject);
+var
+  resp: RawByteString;
+begin
+  if SendCfgAndRead('FEED 0', True, resp) then
+  begin
+    if Pos('FEEDOK', string(resp)) > 0 then
+      FStatusBar.SimpleText := T('已投食', 'Food dropped')
+    else
+      FStatusBar.SimpleText := T('投食失败', 'Feed failed');
+  end
+  else
+    FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
+
+procedure TFormMain.BtnFishRegionClick(Sender: TObject);
+var
+  rg: Integer;
+  resp: RawByteString;
+begin
+  rg := FcbFishRegion.ItemIndex;
+  if rg < 0 then
+    rg := 0;
+  if SendCfgAndRead(AnsiString(Format('REGION %d', [rg])), True, resp) then
+  begin
+    if Pos('REGIONOK', string(resp)) > 0 then
+      FStatusBar.SimpleText := T('区域已设置：', 'Region set: ') + FcbFishRegion.Items[rg]
+    else
+      FStatusBar.SimpleText := T('设置区域失败', 'Set region failed');
+  end
+  else
+    FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
 procedure TFormMain.BtnFishListClick(Sender: TObject);
 begin
   RefreshFishList;

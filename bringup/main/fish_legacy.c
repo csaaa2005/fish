@@ -60,11 +60,25 @@ typedef struct {
     lpt_t path[LEGACY_HIST];
 } legacy_fish_t;
 
+#define LEGACY_FOODS 12
+
+typedef struct {
+    float x, y;
+    bool live;
+    uint8_t kind;
+    float rest;
+} legacy_food_t;
+
+static legacy_food_t s_food[LEGACY_FOODS];
+static uint32_t s_startle_until = 0;
+static bool s_sleep = false;
 static legacy_fish_t s_fish[LEGACY_MAX];
 static uint32_t s_next_id = 1;
 static bool s_started = false;
 static uint8_t s_speed_level = 2;
 static const float s_speed_mult[5] = { 0.35f, 0.6f, 1.0f, 1.5f, 2.2f };
+
+static void save_roster(void);   /* 在 update_fish 里吃食后保存 */
 
 /* ---------------- 小工具 ---------------- */
 
@@ -306,6 +320,36 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
     speed *= f->activity * f->cruise * (0.77f + 0.82f * stroke * stroke);
     speed *= s_speed_mult[s_speed_level];
 
+    /* 喂食 / 受惊 / 睡觉 的目标 */
+    float tx = f->goal_x;
+    int food = -1;
+    if (s_sleep) {
+        tx = f->x;
+        ty = 174.0f + (float)slot * 4.0f;
+        speed = 6.0f;
+    } else if (now < s_startle_until) {
+        tx = (f->x > (float)LW / 2.0f) ? 12.0f : (float)(LW - 12);
+        ty = 60.0f + (float)slot * 10.0f;
+        speed = 112.0f;
+    } else {
+        float best = 1e9f;
+        for (int i = 0; i < LEGACY_FOODS; i++) {
+            if (!s_food[i].live) {
+                continue;
+            }
+            const float dx = s_food[i].x - f->x, dy = s_food[i].y - f->y;
+            const float d2 = dx * dx + dy * dy;
+            if (d2 < best) {
+                best = d2;
+                food = i;
+            }
+        }
+        if (food >= 0) {
+            tx = s_food[food].x;
+            ty = s_food[food].y;
+            speed = 92.0f;
+        }
+    }
     /* 避让 / 同行（上游 swim() 的 steering 循环） */
     float steer_x = 0.0f, steer_y = 0.0f;
     for (int j = 0; j < LEGACY_MAX; j++) {
@@ -330,7 +374,7 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
         }
     }
 
-    const float vx_t = steer_x + clampf((f->goal_x - f->x) * 1.3f, -speed, speed);
+    const float vx_t = steer_x + clampf((tx - f->x) * 1.3f, -speed, speed);
     f->vx += (vx_t - f->vx) * (dt * 3.7f);
     if (fabsf(f->vx) > 5.0f) {
         f->facing_right = f->vx > 0.0f;
@@ -342,6 +386,19 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
     f->y += f->vy * dt;
     f->x = clampf(f->x, margin, (float)LW - margin);
     f->y = clampf(f->y, vert, (float)LH - vert - 6.0f);
+    if (food >= 0 && s_food[food].live) {
+        const float dx = s_food[food].x - f->x, dy = s_food[food].y - f->y;
+        const float reach = 9.0f * growth;
+        if (dx * dx + dy * dy < reach * reach) {
+            s_food[food].live = false;
+            f->growth += 35000;
+            if (f->growth > LEGACY_ADULT) {
+                f->growth = LEGACY_ADULT;
+            }
+            save_roster();
+            printf("fish: eat species=%u growth=%u\n", (unsigned)f->species, (unsigned)f->growth);
+        }
+    }
 
     const float effort = swim_effort(f);
     f->tail_phase += dt * swim_beat(f->species) * (0.9f + 0.75f * effort) * s_speed_mult[s_speed_level];
@@ -532,6 +589,87 @@ int fish_legacy_format_list(char *buf, size_t len)
     buf[len - 1] = '\0';
     return (int)n;
 }
+/* ---------------- 鱼食 / 受惊 / 睡觉 ---------------- */
+
+static void food_update(float dt)
+{
+    for (int i = 0; i < LEGACY_FOODS; i++) {
+        legacy_food_t *fd = &s_food[i];
+        if (!fd->live) {
+            continue;
+        }
+        if (fd->y < 214.0f) {
+            fd->y += 24.0f * dt;      /* 下沉 */
+            if (fd->y >= 214.0f) {
+                fd->y = 214.0f;
+                fd->rest = 3.8f;
+            }
+        } else {
+            fd->rest -= dt;
+            if (fd->rest <= 0.0f) {
+                fd->live = false;
+            }
+        }
+    }
+}
+
+bool fish_legacy_set_region(uint8_t region)
+{
+    if (region > 3) {
+        return false;
+    }
+    tank_scene_set_region(region);
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "region", region);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    printf("fish: region=%u\n", (unsigned)region);
+    return true;
+}
+
+uint8_t fish_legacy_region(void)
+{
+    return tank_scene_region();
+}
+bool fish_legacy_feed(uint8_t kind)
+{
+    if (kind > 3) {
+        kind = 0;
+    }
+    int n = 0;
+    for (int i = 0; i < LEGACY_FOODS && n < 4; i++) {
+        if (!s_food[i].live) {
+            s_food[i].x = 30.0f + (float)(esp_random() % 180);
+            s_food[i].y = 4.0f;
+            s_food[i].kind = kind;
+            s_food[i].rest = 0.0f;
+            s_food[i].live = true;
+            n++;
+        }
+    }
+    printf("fish: feed kind=%u n=%d\n", (unsigned)kind, n);
+    return n > 0;
+}
+
+void fish_legacy_startle(void)
+{
+    s_startle_until = (uint32_t)(esp_timer_get_time() / 1000) + 1500;
+    s_sleep = false;
+    printf("fish: startle\n");
+}
+
+void fish_legacy_set_sleep(bool sleep)
+{
+    s_sleep = sleep;
+    printf("fish: sleep=%d\n", (int)sleep);
+}
+
+bool fish_legacy_sleeping(void)
+{
+    return s_sleep;
+}
 bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour)
 {
     if (species >= 28) {
@@ -630,6 +768,7 @@ static void legacy_task(void *arg)
         }
         const uint32_t now_ms = (uint32_t)(now_us / 1000);
         tank_scene_update(now_ms);
+        food_update(dt);
         for (int i = 0; i < LEGACY_MAX; i++) {
             update_fish(&s_fish[i], dt, now_ms, i);
         }
@@ -658,6 +797,17 @@ bool fish_legacy_start(void)
         nvs_flash_init();
     }
     load_speed();
+    {
+        uint8_t region = 0;
+        nvs_handle_t h;
+        if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+            size_t len = sizeof(region);
+            nvs_get_u8(h, "region", &region);
+            nvs_close(h);
+        }
+        if (region > 3) region = 0;
+        tank_scene_set_region(region);
+    }
     load_roster();
     printf("fish: loaded %u fish from NVS, speed=%u\n", fish_legacy_count(), s_speed_level);
     s_started = true;

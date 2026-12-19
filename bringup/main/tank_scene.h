@@ -11,6 +11,8 @@
 extern "C" {
 #endif
 
+void tank_scene_set_region(uint8_t region);
+uint8_t tank_scene_region(void);
 void tank_scene_update(uint32_t now_ms);
 void tank_scene_draw(uint16_t *fb, uint32_t now_ms);
 

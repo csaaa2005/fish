@@ -36,6 +36,17 @@ int fish_legacy_format_list(char *buf, size_t len);
 bool fish_legacy_set_speed(uint8_t level);
 uint8_t fish_legacy_speed(void);
 
+/* 喂食（kind 0..3）*/
+bool fish_legacy_feed(uint8_t kind);
+/* 受惊（声控等以后调用）：鱼四处乱窜约 1.5 秒 */
+void fish_legacy_startle(void);
+/* 睡觉开关（声控等以后调用）*/
+void fish_legacy_set_sleep(bool sleep);
+bool fish_legacy_sleeping(void);
+/* 区域 0..3（青蓝/紫/珊瑚/白光），存 NVS */
+bool fish_legacy_set_region(uint8_t region);
+uint8_t fish_legacy_region(void);
+
 #ifdef __cplusplus
 }
 #endif

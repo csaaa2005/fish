@@ -183,6 +183,37 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (s_writer != NULL) {
                             s_writer(r, strlen(r));
                         }
+                    } else if (s_need > 5 && memcmp(s_payload, "FEED ", 5) == 0) {
+                        int k = 0;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "FEED %d", &k) == 1) && fish_legacy_feed((uint8_t)k);
+                        const char *r = ok ? "FEEDOK\n#END\n" : "FEEDERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
+                    } else if (s_need == 7 && memcmp(s_payload, "STARTLE", 7) == 0) {
+                        fish_legacy_startle();
+                        if (s_writer != NULL) {
+                            const char *r = "STARTLED\n#END\n";
+                            s_writer(r, strlen(r));
+                        }
+                    } else if (s_need > 6 && memcmp(s_payload, "SLEEP ", 6) == 0) {
+                        int v = 0;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "SLEEP %d", &v) == 1);
+                        if (ok) fish_legacy_set_sleep(v != 0);
+                        const char *r = ok ? "SLEEPOK\n#END\n" : "SLEEPERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
+                    } else if (s_need > 7 && memcmp(s_payload, "REGION ", 7) == 0) {
+                        int rg = -1;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "REGION %d", &rg) == 1) && fish_legacy_set_region((uint8_t)rg);
+                        const char *r = ok ? "REGIONOK\n#END\n" : "REGIONERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
                     } else if (s_need == 8 && memcmp(s_payload, "FISHLIST", 8) == 0) {
                         /* 列出鱼：FISHL\n<slot> <sp> <size> <colour>\n...#END */
                         char *lbuf = (char *)s_payload;   /* 复用 payload 缓冲（128 KB） */
