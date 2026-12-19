@@ -29,6 +29,7 @@
 #include "legacy_types.h"
 #include "fish_db.h"
 #include "tank_scene.h"
+#include "mic.h"
 
 #define TAG "fish_legacy"
 
@@ -363,6 +364,38 @@ static void draw_fish(uint16_t *fb, const legacy_fish_t *f, uint32_t now, int sl
     }
 }
 
+/* 音乐时叠加频谱柱（底部 16 根，柱高 0..15 → 每级 3 像素，最高 45） */
+static void draw_spectrum(uint16_t *fb)
+{
+    uint8_t bars[MIC_BAND_COUNT];
+    const int n = mic_get_spectrum(bars, MIC_BAND_COUNT);
+    if (n <= 0) {
+        return;
+    }
+    static const uint8_t stops[5][3] = {
+        {0, 110, 255}, {0, 255, 220}, {80, 255, 60}, {255, 230, 0}, {255, 60, 60}
+    };
+    const int bw = LW / n;
+    for (int b = 0; b < n; b++) {
+        const int h = (int)bars[b] * 3;
+        if (h <= 0) {
+            continue;
+        }
+        const float t = (float)b / (float)(n - 1) * 4.0f;
+        const int s0 = (int)t;
+        const int s1 = (s0 + 1 < 5) ? s0 + 1 : s0;
+        const float f = t - (float)s0;
+        const uint16_t c = rgb565(
+            (unsigned)(stops[s0][0] + (stops[s1][0] - stops[s0][0]) * f),
+            (unsigned)(stops[s0][1] + (stops[s1][1] - stops[s0][1]) * f),
+            (unsigned)(stops[s0][2] + (stops[s1][2] - stops[s0][2]) * f));
+        for (int x = b * bw; x < b * bw + bw - 1 && x < LW; x++) {
+            for (int y = LH - 1; y > LH - 1 - h && y >= 0; y--) {
+                put_px(fb, x, y, c);
+            }
+        }
+    }
+}
 /* ---------------- 游动（上游 aquarium.cpp swim() 的简化移植） ---------------- */
 
 static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
@@ -1170,6 +1203,9 @@ static void legacy_task(void *arg)
             draw_fish(fb, &s_fish[i], now_ms, i);
         }
         draw_food(fb);
+        if (mic_music_active()) {
+            draw_spectrum(fb);   /* 音乐：底部叠加频谱 */
+        }
         lcd_flush();
     }
 }

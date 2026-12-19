@@ -1,14 +1,16 @@
 /*
- * PDM 数字麦克风声控（MSM261S4030H0 / MP34DT01-M）
+ * PDM 数字麦克风声控 + 声音分析（MSM261S4030H0 / MP34DT01-M）
  *
  * 硬件（docs/hardware_wiring.md 9.2）：
  *   I2S0 PDM RX：CLK = GPIO38（串 33Ω），DATA = GPIO39，SEL 接 GND（左声道）
  *   采样 16 kHz / 16 bit / 单声道，硬件 PDM→PCM
  *
- * 逻辑（上游的受惊/睡觉接口已留好）：
- *   大声（RMS >= 阈值，或噪声底 ×3）→ fish_legacy_startle()；睡觉中会被唤醒
- *   一般声音 → 算“有活动”，不会进入睡觉
- *   持续安静 45 秒 → fish_legacy_set_sleep(true)
+ * 分析（每块 512 样本 = 32 ms）：
+ *   - 去直流（减块均值）后算 RMS / 峰值
+ *   - 512 点 FFT → 16 个对数频带柱高（给主画面画频谱）
+ *   - 拍手/敲击 = 尖锐脉冲（峰值/RMS 很大）→ fish_legacy_startle()
+ *   - 持续有声 1.5 s → 判定为音乐（mic_music_active()），静 0.4 s 后结束
+ *   - 长时间安静 45 s → fish_legacy_set_sleep(true)
  */
 #include <math.h>
 #include <stdio.h>
@@ -34,9 +36,30 @@
 #define MIC_QUIET_SEC     45           /* 无声音多少秒后睡觉 */
 #define MIC_COOLDOWN_MS   700          /* 两次受惊的最小间隔 */
 
+#define MIC_FFT_N         512
+#define MIC_BANDS         MIC_BAND_COUNT
+
+/* 音乐判定 */
+#define MUS_ACTIVE_MIN_DB   55.0f      /* 频带 dB 低于这个视为无声 */
+#define MUS_SUSTAIN_MS      1500       /* 持续有声多久判为音乐 */
+#define MUS_GAP_MS          150        /* 中间停顿超过这个算中断 */
+#define MUS_HOLD_MS         450        /* 音乐结束后保持多久 */
+
+/* 拍手/敲击判定 */
+#define IMPULSE_CREST       7.0f       /* 峰值/RMS 超过此值算脉冲 */
+#define IMPULSE_RMS_FRAC    0.25f      /* 且 RMS >= 阈值 * 0.25 */
+
 static i2s_chan_handle_t s_rx = NULL;
 static volatile bool s_enabled = true;
 static volatile float s_thresh = MIC_THRESH_DEF;
+static volatile bool s_music = false;
+static volatile uint8_t s_bars[MIC_BANDS];
+
+static float s_fft_re[MIC_FFT_N];
+static float s_fft_im[MIC_FFT_N];
+static int s_band_lo[MIC_BANDS];
+static int s_band_hi[MIC_BANDS];
+static bool s_band_ready = false;
 
 void mic_set_enabled(bool en)
 {
@@ -65,6 +88,120 @@ float mic_threshold(void)
     return s_thresh;
 }
 
+bool mic_music_active(void)
+{
+    return s_music;
+}
+
+int mic_get_spectrum(uint8_t *bars, int n)
+{
+    if (bars == NULL || n <= 0) {
+        return 0;
+    }
+    if (n > MIC_BANDS) {
+        n = MIC_BANDS;
+    }
+    for (int i = 0; i < n; i++) {
+        bars[i] = s_bars[i];
+    }
+    return n;
+}
+
+static void bands_init(void)
+{
+    if (s_band_ready) {
+        return;
+    }
+    s_band_ready = true;
+    const float f0 = 60.0f, f1 = 7500.0f;
+    for (int b = 0; b < MIC_BANDS; b++) {
+        const float fa = f0 * powf(f1 / f0, (float)b / (float)MIC_BANDS);
+        const float fb = f0 * powf(f1 / f0, (float)(b + 1) / (float)MIC_BANDS);
+        int lo = (int)(fa * (float)MIC_FFT_N / (float)MIC_RATE);
+        int hi = (int)(fb * (float)MIC_FFT_N / (float)MIC_RATE);
+        if (lo < 1) {
+            lo = 1;
+        }
+        if (hi <= lo) {
+            hi = lo + 1;
+        }
+        if (hi > MIC_FFT_N / 2) {
+            hi = MIC_FFT_N / 2;
+        }
+        s_band_lo[b] = lo;
+        s_band_hi[b] = hi;
+    }
+}
+
+static void fft(float *re, float *im, int n)
+{
+    int j = 0;
+    for (int i = 0; i < n; i++) {
+        if (i < j) {
+            const float tr = re[i]; re[i] = re[j]; re[j] = tr;
+            const float ti = im[i]; im[i] = im[j]; im[j] = ti;
+        }
+        int bit = n >> 1;
+        while (j & bit) {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+    }
+    for (int len = 2; len <= n; len <<= 1) {
+        const float ang = -2.0f * 3.14159265358979f / (float)len;
+        const float wr = cosf(ang), wi = sinf(ang);
+        const int half = len >> 1;
+        for (int i = 0; i < n; i += len) {
+            float cr = 1.0f, ci = 0.0f;
+            for (int k = 0; k < half; k++) {
+                const float ur = re[i + k], ui = im[i + k];
+                const float vr = re[i + k + half] * cr - im[i + k + half] * ci;
+                const float vi = re[i + k + half] * ci + im[i + k + half] * cr;
+                re[i + k] = ur + vr;
+                im[i + k] = ui + vi;
+                re[i + k + half] = ur - vr;
+                im[i + k + half] = ui - vi;
+                const float ncr = cr * wr - ci * wi;
+                ci = cr * wi + ci * wr;
+                cr = ncr;
+            }
+        }
+    }
+}
+
+/* 计算本块频谱 → s_bars（0..15）；返回最大频带 dB */
+static float spectrum_update(const int16_t *pcm, int n, float mean)
+{
+    bands_init();
+    for (int i = 0; i < MIC_FFT_N; i++) {
+        const float w = 0.5f - 0.5f * cosf(2.0f * 3.14159265358979f * (float)i / (float)(MIC_FFT_N - 1));
+        s_fft_re[i] = (i < n) ? (((float)pcm[i] - mean) * w) : 0.0f;
+        s_fft_im[i] = 0.0f;
+    }
+    fft(s_fft_re, s_fft_im, MIC_FFT_N);
+    float maxdb = 0.0f;
+    for (int b = 0; b < MIC_BANDS; b++) {
+        float p = 0.0f;
+        for (int k = s_band_lo[b]; k < s_band_hi[b]; k++) {
+            p += s_fft_re[k] * s_fft_re[k] + s_fft_im[k] * s_fft_im[k];
+        }
+        const float db = 10.0f * log10f(p + 1.0f);
+        int bar = (int)((db - 50.0f) * 15.0f / 40.0f + 0.5f);
+        if (bar < 0) {
+            bar = 0;
+        }
+        if (bar > 15) {
+            bar = 15;
+        }
+        s_bars[b] = (uint8_t)bar;
+        if (db > maxdb) {
+            maxdb = db;
+        }
+    }
+    return maxdb;
+}
+
 static void mic_task(void *arg)
 {
     (void)arg;
@@ -73,6 +210,7 @@ static void mic_task(void *arg)
     uint32_t last_loud_ms = 0;
     uint32_t last_log_ms = 0;
     uint32_t last_trigger_ms = 0;
+    uint32_t sustain_ms = 0, gap_ms = 0, quiet_ms = 0;
 
     for (;;) {
         size_t got = 0;
@@ -82,20 +220,27 @@ static void mic_task(void *arg)
             continue;
         }
         const int n = (int)(got / 2);
-        /* PDM→PCM 输出带直流偏置：先减去本块均值（DC 去除）再算 RMS，
-         * 否则安静的 RMS 会是一个恒定大值（日志里 rms≈1350 就是直流）。 */
+        const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+
+        /* PDM→PCM 输出带直流偏置：先减去本块均值（DC 去除）再算 RMS/峰值 */
         int32_t sum = 0;
         for (int i = 0; i < n; i++) {
             sum += buf[i];
         }
         const float mean = (float)sum / (float)n;
         float acc = 0.0f;
+        float peak = 0.0f;
         for (int i = 0; i < n; i++) {
             const float v = (float)buf[i] - mean;
             acc += v * v;
+            const float a = fabsf(v);
+            if (a > peak) {
+                peak = a;
+            }
         }
         const float rms = sqrtf(acc / (float)n);
-        const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+        const float crest = peak / (rms + 0.001f);
+        const float maxdb = spectrum_update(buf, n, mean);
 
         /* 噪声底：安静时慢慢跟上，变大时几乎不跟 */
         if (rms < floor_rms) {
@@ -105,14 +250,41 @@ static void mic_task(void *arg)
         }
         const float trigger = s_thresh > floor_rms * 3.0f ? s_thresh : floor_rms * 3.0f;
 
-        if (s_enabled && rms >= trigger && (now - last_trigger_ms) > MIC_COOLDOWN_MS) {
+        /* 持续有声 → 音乐 */
+        const bool active = (maxdb >= MUS_ACTIVE_MIN_DB) || (rms >= 0.15f * s_thresh);
+        if (active) {
+            sustain_ms += 32;
+            gap_ms = 0;
+            quiet_ms = 0;
+        } else {
+            gap_ms += 32;
+            if (gap_ms > MUS_GAP_MS) {
+                sustain_ms = 0;
+            }
+            quiet_ms += 32;
+        }
+        if (!s_music && sustain_ms >= MUS_SUSTAIN_MS) {
+            s_music = true;
+            printf("mic: music on (maxdb=%.0f rms=%.0f)\n", maxdb, rms);
+        }
+        if (s_music && quiet_ms >= MUS_HOLD_MS) {
+            s_music = false;
+            printf("mic: music off\n");
+        }
+
+        /* 拍手/敲击：尖锐脉冲（峰值/RMS 很大） */
+        const bool impulse = (rms >= s_thresh * IMPULSE_RMS_FRAC) && (crest >= IMPULSE_CREST);
+        const bool loud = (rms >= trigger);
+        if (s_enabled && (impulse || (loud && !s_music)) &&
+            (now - last_trigger_ms) > MIC_COOLDOWN_MS) {
             last_trigger_ms = now;
             last_loud_ms = now;
             if (fish_legacy_sleeping()) {
                 fish_legacy_set_sleep(false);
             }
             fish_legacy_startle();
-            printf("mic: sound rms=%.0f floor=%.0f -> startle\n", rms, floor_rms);
+            printf("mic: %s rms=%.0f crest=%.1f -> startle\n",
+                   impulse ? "impulse" : "loud", rms, crest);
         } else if (s_enabled && rms >= s_thresh * 0.30f) {
             last_loud_ms = now;   /* 一般声音算活动，不睡 */
             if (fish_legacy_sleeping()) {
@@ -129,8 +301,9 @@ static void mic_task(void *arg)
 
         if (now - last_log_ms >= 2000) {
             last_log_ms = now;
-            printf("mic: rms=%u mean=%d floor=%u th=%u sleeping=%d en=%d\n",
+            printf("mic: rms=%u mean=%d floor=%u th=%u crest=%.1f db=%u mus=%d sleeping=%d en=%d\n",
                    (unsigned)rms, (int)mean, (unsigned)floor_rms, (unsigned)trigger,
+                   crest, (unsigned)maxdb, s_music ? 1 : 0,
                    fish_legacy_sleeping() ? 1 : 0, s_enabled ? 1 : 0);
         }
     }
@@ -173,5 +346,5 @@ bool mic_start(void)
     }
     printf("mic: PDM RX started (clk=%d din=%d rate=%d)\n",
            MIC_GPIO_CLK, MIC_GPIO_DIN, MIC_RATE);
-    return xTaskCreate(mic_task, "mic", 4096, NULL, 2, NULL) == pdPASS;
+    return xTaskCreate(mic_task, "mic", 6144, NULL, 2, NULL) == pdPASS;
 }
