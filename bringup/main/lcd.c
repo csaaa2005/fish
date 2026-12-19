@@ -214,7 +214,14 @@ bool lcd_init(void)
     lcd_cmd(0x11); lcd_data1(0x00);   /* sleep out */
     vTaskDelay(pdMS_TO_TICKS(120));
 
-    lcd_cmd(0x36); lcd_data1(0x00);   /* MADCTL 扫描方向：00 */
+    /*
+     * MADCTL：0x00 = 正常；0x80 = MY（上下翻转）= 旋转 180° + 左右镜像；
+     *          0x40 = MX（左右翻转）= 旋转 180° + 上下镜像；
+     *          0xC0 = 纯旋转 180°
+     * 当前要求：旋转 180° 再镜像（左右镜像）→ 上下翻转 → MY = 0x80
+     */
+#define LCD_MADCTL_VALUE 0x80
+    lcd_cmd(0x36); lcd_data1(LCD_MADCTL_VALUE);
     lcd_cmd(0x3A); lcd_data1(0x05);   /* RGB565 16bit */
 
     lcd_cmd(0xB2);
