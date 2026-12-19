@@ -26,6 +26,7 @@ type
     FColors: array[0..PAINT_W - 1, 0..PAINT_H - 1] of Integer;
     FPal: array[0..15] of TColor;
     FCur: Integer;
+    FCurColor: Integer;
     FErase: Boolean;
     FDown: Boolean;
     FSizeLevel: Integer;
@@ -56,6 +57,9 @@ type
 
 implementation
 
+function PaintColorTo565(c: TColor): Integer; forward;
+function Color565ToTColor(v: Integer): TColor; forward;
+
 constructor TFishPaintForm.Create(AOwner: TComponent);
 var
   i, x, y: Integer;
@@ -69,6 +73,7 @@ begin
   FSizeLevel := 2;
   FSlot := 255;
   FCur := 2;
+  FCurColor := 0;
 
   FPal[0] := clBlack;
   FPal[1] := clWhite;
@@ -86,6 +91,8 @@ begin
   FPal[13] := RGB(0, 128, 128);
   FPal[14] := RGB(255, 180, 180);
   FPal[15] := RGB(200, 230, 160);
+
+  FCurColor := PaintColorTo565(FPal[2]);
 
   for y := 0 to PAINT_H - 1 do
     for x := 0 to PAINT_W - 1 do
@@ -230,7 +237,7 @@ begin
         c := bmp.Canvas.Pixels[srcx, srcy];
         if (GetRValue(c) + GetGValue(c) + GetBValue(c)) > 300 then
           if (X + dx2 >= 0) and (X + dx2 < PAINT_W) and (Y + dy2 >= 0) and (Y + dy2 < PAINT_H) then
-            FColors[X + dx2, Y + dy2] := FCur;
+            FColors[X + dx2, Y + dy2] := FCurColor;
       end;
   finally
     bmp.Free;
@@ -249,7 +256,7 @@ begin
       for x := 0 to PAINT_W - 1 do
         if FColors[x, y] >= 0 then
         begin
-          Brush.Color := FPal[FColors[x, y]];
+          Brush.Color := Color565ToTColor(FColors[x, y]);
           FillRect(Rect(x * PAINT_CELL, y * PAINT_CELL,
             (x + 1) * PAINT_CELL, (y + 1) * PAINT_CELL));
         end;
@@ -280,7 +287,7 @@ begin
   if FErase then
     FColors[cx, cy] := -1
   else
-    FColors[cx, cy] := FCur;
+    FColors[cx, cy] := FCurColor;
   FPaint.Invalidate;
 end;
 
@@ -344,6 +351,7 @@ begin
   if (i >= 0) and (i <= 15) then
   begin
     FCur := i;
+    FCurColor := PaintColorTo565(FPal[i]);
     FPalette.Invalidate;
   end;
 end;
@@ -378,6 +386,15 @@ begin
   Result := ((r and $F8) shl 8) or ((g and $FC) shl 3) or (b shr 3);
 end;
 
+function Color565ToTColor(v: Integer): TColor;
+var
+  r, g, b: Integer;
+begin
+  r := (v shr 11) and 31;
+  g := (v shr 5) and 63;
+  b := v and 31;
+  Result := RGB((r shl 3) or (r shr 2), (g shl 2) or (g shr 4), (b shl 3) or (b shr 2));
+end;
 procedure TFishPaintForm.LoadSprite(const Hex: string; W, H: Integer);
 var
   pal565: array[0..15] of Integer;
@@ -385,8 +402,6 @@ var
 begin
   if (W <> PAINT_W) or (H <> PAINT_H) then
     Exit;
-  for i := 0 to 15 do
-    pal565[i] := PaintColorTo565(FPal[i]);
   for y := 0 to PAINT_H - 1 do
     for x := 0 to PAINT_W - 1 do
     begin
@@ -394,14 +409,10 @@ begin
       p := (y * PAINT_W + x) * 4 + 1;
       if p + 3 <= Length(Hex) then
         v := StrToIntDef('$' + Copy(Hex, p, 4), 0);
-      FColors[x, y] := -1;
-      if v <> 0 then
-        for i := 0 to 15 do
-          if pal565[i] = v then
-          begin
-            FColors[x, y] := i;
-            Break;
-          end;
+      if v = 0 then
+        FColors[x, y] := -1
+      else
+        FColors[x, y] := v;
     end;
   FPaint.Invalidate;
 end;
@@ -487,7 +498,7 @@ begin
           if FChkWhite.Checked and (GetRValue(c) >= 240) and (GetGValue(c) >= 240) and (GetBValue(c) >= 240) then
             FColors[x, y] := -1
           else
-            FColors[x, y] := NearestPal(c);
+            FColors[x, y] := PaintColorTo565(c);
         end;
       end;
   finally
@@ -511,13 +522,7 @@ begin
     begin
       v := 0;
       if FColors[x, y] >= 0 then
-      begin
-        c := FPal[FColors[x, y]];
-        r := GetRValue(c);
-        g := GetGValue(c);
-        b := GetBValue(c);
-        v := ((r and $F8) shl 8) or ((g and $FC) shl 3) or (b shr 3);
-      end;
+        v := FColors[x, y] and $FFFF;
       idx := 6 + (y * PAINT_W + x) * 2;
       Result[idx] := AnsiChar(Byte(v and $FF));
       Result[idx + 1] := AnsiChar(Byte((v shr 8) and $FF));
