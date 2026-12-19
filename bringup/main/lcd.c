@@ -41,6 +41,18 @@ static void lcd_send_task(void *arg)
             continue;
         }
 
+        /* 镜像显示：左右翻转（每行像素倒序），软件做，不影响 MADCTL / 地址回绕 */
+#if LCD_MIRROR_H
+        for (int my = 0; my < LCD_H; my++) {
+            uint16_t *row = frame[idx] + my * LCD_W;
+            for (int mx = 0; mx < LCD_W / 2; mx++) {
+                uint16_t tmp = row[mx];
+                row[mx] = row[LCD_W - 1 - mx];
+                row[LCD_W - 1 - mx] = tmp;
+            }
+        }
+#endif
+
         uint8_t *p = (uint8_t *)frame[idx];
         size_t left = (size_t)LCD_W * LCD_H * 2;
         while (left > 0) {
