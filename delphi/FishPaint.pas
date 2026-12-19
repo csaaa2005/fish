@@ -297,11 +297,12 @@ var
   x, y, idx, v, r, g, b: Integer;
   c: TColor;
 begin
-  SetLength(Result, 4 + PAINT_W * PAINT_H * 2);
-  Result[1] := AnsiChar(Byte(PAINT_W));
-  Result[2] := AnsiChar(Byte(PAINT_H));
-  Result[3] := AnsiChar(Byte(FSizeLevel and $FF));
-  Result[4] := #0;
+  SetLength(Result, 5 + PAINT_W * PAINT_H * 2);
+  Result[1] := AnsiChar(Byte(FSlot and $FF));
+  Result[2] := AnsiChar(Byte(PAINT_W));
+  Result[3] := AnsiChar(Byte(PAINT_H));
+  Result[4] := AnsiChar(Byte(FSizeLevel and $FF));
+  Result[5] := #0;
   for y := 0 to PAINT_H - 1 do
     for x := 0 to PAINT_W - 1 do
     begin
