@@ -43,6 +43,10 @@ static void lcd_send_task(void *arg)
             continue;
         }
 
+        /* 每帧重设窗口：把 GRAM 地址指针复位到 (0,0)。
+         * MADCTL 旋转后只靠自动回绕会越写越偏（只刷新大半屏），必须每帧重设。 */
+        lcd_set_window(0, 0, LCD_W - 1, LCD_H - 1);
+
         uint8_t *p = (uint8_t *)frame[idx];
         size_t left = (size_t)LCD_W * LCD_H * 2;
         while (left > 0) {
