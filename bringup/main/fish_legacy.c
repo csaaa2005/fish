@@ -18,6 +18,7 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "esp_log.h"
+#include "esp_partition.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 
@@ -37,7 +38,7 @@
 
 #define LW              240
 #define LH              240
-#define LEGACY_MAX      8          /* HQ_TANK_FISH */
+#define LEGACY_MAX      16         /* 鱼缸最多 16 条 */
 #define LEGACY_HIST     64         /* historySize */
 #define LEGACY_ADULT    600000u    /* adultGrowth */
 #define LEGACY_IDLE_US  (3 * 1000 * 1000)
@@ -73,10 +74,12 @@ typedef struct {
 static legacy_food_t s_food[LEGACY_FOODS];
 /* 手绘自定义鱼 */
 #define CUSTOM_SPECIES 0xFF
-static uint8_t s_custom_w = 0, s_custom_h = 0;
-static uint16_t *s_custom = NULL;
+#define CUSTOM_MAX 8
+#define SPR_SLOT_SIZE 4096
+static uint8_t s_custom_w[CUSTOM_MAX];
+static uint8_t s_custom_h[CUSTOM_MAX];
+static uint16_t *s_custom[CUSTOM_MAX];
 
-static void custom_save(void);
 static void custom_load(void);
 
 static uint32_t s_startle_until = 0;
@@ -733,63 +736,90 @@ bool fish_legacy_sleeping(void)
 {
     return s_sleep;
 }
-/* ---------------- 手绘自定义鱼 ---------------- */
+/* ---------------- 手绘自定义鱼（多槽，存 assets 分区） ---------------- */
 
-static void custom_save(void)
+static const esp_partition_t *s_spr_part = NULL;
+static bool s_spr_part_checked = false;
+
+static const esp_partition_t *spr_partition(void)
 {
-    if (!s_custom || s_custom_w == 0 || s_custom_h == 0) {
-        return;
+    if (!s_spr_part_checked) {
+        s_spr_part_checked = true;
+        s_spr_part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+                                              ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "assets");
+        if (!s_spr_part) {
+            printf("fish: no assets partition for sprites\n");
+        }
     }
-    const size_t n = 2 + (size_t)s_custom_w * s_custom_h * 2;
-    uint8_t *buf = (uint8_t *)malloc(n);
-    if (!buf) {
-        return;
+    return s_spr_part;
+}
+
+static bool spr_store(int id, uint8_t w, uint8_t h, const uint16_t *px)
+{
+    const esp_partition_t *part = spr_partition();
+    if (!part || id < 0 || id >= CUSTOM_MAX) {
+        return false;
     }
-    buf[0] = s_custom_w;
-    buf[1] = s_custom_h;
-    memcpy(buf + 2, s_custom, n - 2);
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_blob(h, "sprite", buf, n);
-        nvs_commit(h);
-        nvs_close(h);
+    const size_t size = (size_t)w * h * 2;
+    if (size + 8 > SPR_SLOT_SIZE) {
+        return false;
     }
-    free(buf);
+    const size_t off = (size_t)id * SPR_SLOT_SIZE;
+    if (esp_partition_erase_range(part, off, SPR_SLOT_SIZE) != ESP_OK) {
+        return false;
+    }
+    const uint8_t hdr[8] = { 'S', 'P', 'R', '1', w, h, 0, 0 };
+    if (esp_partition_write(part, off, hdr, 8) != ESP_OK) {
+        return false;
+    }
+    if (esp_partition_write(part, off + 8, px, size) != ESP_OK) {
+        return false;
+    }
+    return true;
 }
 
 static void custom_load(void)
 {
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+    const esp_partition_t *part = spr_partition();
+    if (!part) {
         return;
     }
-    size_t len = 0;
-    if (nvs_get_blob(h, "sprite", NULL, &len) == ESP_OK && len > 2) {
-        uint8_t *buf = (uint8_t *)malloc(len);
-        if (buf) {
-            if (nvs_get_blob(h, "sprite", buf, &len) == ESP_OK) {
-                const uint8_t w = buf[0], hh = buf[1];
-                if (w >= 4 && w <= 64 && hh >= 4 && hh <= 64 && len >= 2 + (size_t)w * hh * 2) {
-                    if (!s_custom || s_custom_w != w || s_custom_h != hh) {
-                        free(s_custom);
-                        s_custom = (uint16_t *)malloc((size_t)w * hh * 2);
-                    }
-                    if (s_custom) {
-                        memcpy(s_custom, buf + 2, (size_t)w * hh * 2);
-                        s_custom_w = w;
-                        s_custom_h = hh;
-                    }
-                }
-            }
-            free(buf);
+    for (int id = 0; id < CUSTOM_MAX; id++) {
+        uint8_t hdr[8];
+        if (esp_partition_read(part, (size_t)id * SPR_SLOT_SIZE, hdr, 8) != ESP_OK) {
+            continue;
         }
+        if (memcmp(hdr, "SPR1", 4) != 0) {
+            continue;
+        }
+        const uint8_t w = hdr[4], h = hdr[5];
+        if (w < 4 || w > 32 || h < 4 || h > 32) {
+            continue;
+        }
+        const size_t size = (size_t)w * h * 2;
+        if (size + 8 > SPR_SLOT_SIZE) {
+            continue;
+        }
+        uint16_t *px = (uint16_t *)malloc(size);
+        if (!px) {
+            continue;
+        }
+        if (esp_partition_read(part, (size_t)id * SPR_SLOT_SIZE + 8, px, size) != ESP_OK) {
+            free(px);
+            continue;
+        }
+        free(s_custom[id]);
+        s_custom[id] = px;
+        s_custom_w[id] = w;
+        s_custom_h[id] = h;
+        printf("fish: sprite %d loaded (%ux%u)\n", id, (unsigned)w, (unsigned)h);
     }
-    nvs_close(h);
 }
 
 static void draw_custom_fish(uint16_t *fb, const legacy_fish_t *f)
 {
-    if (!s_custom || s_custom_w == 0 || s_custom_h == 0) {
+    const int id = f->variant < CUSTOM_MAX ? f->variant : 0;
+    if (!s_custom[id] || s_custom_w[id] == 0 || s_custom_h[id] == 0) {
         return;
     }
     const float growth = fish_scale_growth(f->growth);
@@ -801,7 +831,8 @@ static void draw_custom_fish(uint16_t *fb, const legacy_fish_t *f)
     const float px = f->x, py = f->y + bob;
     const float cs = wave(angle + 1.57079633f), sn = wave(angle);
     const float tail = wave(f->tail_phase) * (3.5f + 3.5f * effort);
-    const int w = s_custom_w, h = s_custom_h;
+    const int w = s_custom_w[id], h = s_custom_h[id];
+    const uint16_t *pixels = s_custom[id];
     const float inv_size = 1.0f / body, inv_w = 1.0f / (float)w;
     const float half_w = w * body * 0.5f, half_h = h * body * 0.5f;
     const float flex = fabsf(tail) * growth;
@@ -830,59 +861,75 @@ static void draw_custom_fish(uint16_t *fb, const legacy_fish_t *f)
             const float sample_y = offset * inv_size + h * 0.5f + 0.5f;
             if (sample_y < 0.0f || sample_y >= (float)h) continue;
             const int sy = (int)sample_y;
-            const uint16_t color = s_custom[sy * w + sx];
+            const uint16_t color = pixels[sy * w + sx];
             if (color) put_px(fb, x, y, color);
         }
     }
 }
 
+/* data = [slot][w][h][size][0] + w*h*2 RGB565(LE)；slot 0xFF = 自动找空槽 */
 bool fish_legacy_upload_sprite(const uint8_t *data, size_t len)
 {
-    if (!data || len < 4) {
+    if (!data || len < 5) {
         return false;
     }
-    const uint8_t w = data[0], h = data[1], size = data[2];
-    if (w < 4 || w > 64 || h < 4 || h > 64) {
+    int slot = data[0];
+    const uint8_t w = data[1], h = data[2], size = data[3];
+    if (w < 4 || w > 32 || h < 4 || h > 32) {
         return false;
     }
-    if (len < 4 + (size_t)w * h * 2) {
+    if (len < 5 + (size_t)w * h * 2) {
+        return false;
+    }
+    if (slot == 0xFF) {
+        slot = 0;
+        for (int i = 0; i < CUSTOM_MAX; i++) {
+            if (!s_custom[i]) {
+                slot = i;
+                break;
+            }
+        }
+    }
+    if (slot < 0 || slot >= CUSTOM_MAX) {
         return false;
     }
     uint16_t *px = (uint16_t *)malloc((size_t)w * h * 2);
     if (!px) {
         return false;
     }
-    memcpy(px, data + 4, (size_t)w * h * 2);
-    free(s_custom);
-    s_custom = px;
-    s_custom_w = w;
-    s_custom_h = h;
-    custom_save();
+    memcpy(px, data + 5, (size_t)w * h * 2);
+    if (!spr_store(slot, w, h, px)) {
+        free(px);
+        return false;
+    }
+    free(s_custom[slot]);
+    s_custom[slot] = px;
+    s_custom_w[slot] = w;
+    s_custom_h[slot] = h;
 
-    int slot = -1;
-    int free_slot = -1;
+    int fish_slot = -1, free_slot = -1;
     for (int i = 0; i < LEGACY_MAX; i++) {
-        if (s_fish[i].used && s_fish[i].species == CUSTOM_SPECIES) {
-            slot = i;
+        if (s_fish[i].used && s_fish[i].species == CUSTOM_SPECIES && s_fish[i].variant == (uint8_t)slot) {
+            fish_slot = i;
             break;
         }
         if (!s_fish[i].used && free_slot < 0) {
             free_slot = i;
         }
     }
-    if (slot < 0) {
-        slot = free_slot;
+    if (fish_slot < 0) {
+        fish_slot = free_slot;
     }
-    if (slot < 0) {
+    if (fish_slot < 0) {
         printf("fish: tank full for custom\n");
         return true;
     }
-    legacy_fish_t *f = &s_fish[slot];
+    legacy_fish_t *f = &s_fish[fish_slot];
     if (!f->used) {
         memset(f, 0, sizeof(*f));
         f->used = 1;
         f->species = CUSTOM_SPECIES;
-        f->variant = 0;
+        f->variant = (uint8_t)slot;
         f->shiny = 0;
         f->id = s_next_id++;
         f->x = 40.0f + (float)(esp_random() % 160);
@@ -902,8 +949,29 @@ bool fish_legacy_upload_sprite(const uint8_t *data, size_t len)
     }
     f->growth = (uint32_t)(size > 4 ? 4 : size) * (LEGACY_ADULT / 4);
     save_roster();
-    printf("fish: custom sprite %ux%u added (slot %d)\n", (unsigned)w, (unsigned)h, slot);
+    printf("fish: sprite %d (%ux%u) -> fish slot %d\n", slot, (unsigned)w, (unsigned)h, fish_slot);
     return true;
+}
+
+/* 读某条手绘鱼的像素：输出 "SPR <w> <h>\n<hex>\n#END\n" */
+int fish_legacy_format_sprite(uint8_t fish_slot, char *buf, size_t len)
+{
+    if (fish_slot >= LEGACY_MAX || !s_fish[fish_slot].used ||
+        s_fish[fish_slot].species != CUSTOM_SPECIES) {
+        return 0;
+    }
+    const int id = s_fish[fish_slot].variant;
+    if (id >= CUSTOM_MAX || !s_custom[id]) {
+        return 0;
+    }
+    const int w = s_custom_w[id], h = s_custom_h[id];
+    int n = snprintf(buf, len, "SPR %d %d\n", w, h);
+    const uint16_t *px = s_custom[id];
+    for (int i = 0; i < w * h && (size_t)(n + 2) < len; i++) {
+        n += snprintf(buf + n, len - n, "%04x", (unsigned)px[i]);
+    }
+    n += snprintf(buf + n, len - n, "\n#END\n");
+    return n;
 }
 bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour)
 {

@@ -40,6 +40,8 @@ uint8_t fish_legacy_speed(void);
 bool fish_legacy_feed(uint8_t kind);
 /* 手绘鱼像素图：data = [w][h][size][0] + w*h*2 RGB565(LE)，存 NVS 并加一条鱼 */
 bool fish_legacy_upload_sprite(const uint8_t *data, size_t len);
+/* 读出某条手绘鱼：buf = SPR <w> <h> / 十六进制像素 / #END，返回长度（0=失败/非手绘鱼） */
+int fish_legacy_format_sprite(uint8_t fish_slot, char *buf, size_t len);
 /* 受惊（声控等以后调用）：鱼四处乱窜约 1.5 秒 */
 void fish_legacy_startle(void);
 /* 睡觉开关（声控等以后调用）*/

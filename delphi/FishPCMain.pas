@@ -75,9 +75,12 @@ type
     FbtnFishRegion: TButton;
     FbtnFishFeed: TButton;
     FbtnFishPaint: TButton;
+    FbtnFishEdit: TButton;
     FbtnFishList: TButton;
     FbtnFishDel: TButton;
     FFishSlots: array of Integer;
+    FFishSpeciesList: array of Integer;
+    FFishColorList: array of Integer;
     { 扫描列表中每个 SSID 的原始字节（发配置时原样回传给设备） }
     FWifiRaw: array of RawByteString;
 
@@ -119,6 +122,7 @@ type
     procedure BtnFishRegionClick(Sender: TObject);
     procedure BtnFishFeedClick(Sender: TObject);
     procedure BtnFishPaintClick(Sender: TObject);
+    procedure BtnFishEditClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -505,7 +509,7 @@ begin
   gb.Left := 12;
   gb.Top := 382;
   gb.Width := 430;
-  gb.Height := 250;
+  gb.Height := 282;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
@@ -618,11 +622,18 @@ begin
   FbtnFishSpeed.Top := 60;
   FbtnFishSpeed.Width := 60;
   FbtnFishSpeed.OnClick := BtnFishSpeedClick;
+  FbtnFishEdit := TButton.Create(Self);
+  FbtnFishEdit.Parent := gb;
+  FbtnFishEdit.Caption := T('编辑', 'Edit');
+  FbtnFishEdit.Left := 322;
+  FbtnFishEdit.Top := 186;
+  FbtnFishEdit.Width := 60;
+  FbtnFishEdit.OnClick := BtnFishEditClick;
   FbtnFishPaint := TButton.Create(Self);
   FbtnFishPaint.Parent := gb;
   FbtnFishPaint.Caption := T('手绘鱼', 'Paint');
   FbtnFishPaint.Left := 322;
-  FbtnFishPaint.Top := 218;
+  FbtnFishPaint.Top := 250;
   FbtnFishPaint.Width := 60;
   FbtnFishPaint.OnClick := BtnFishPaintClick;
   FLstFish := TListBox.Create(Self);
@@ -677,7 +688,7 @@ begin
   FbtnFishFeed.Parent := gb;
   FbtnFishFeed.Caption := T('喂食', 'Feed');
   FbtnFishFeed.Left := 322;
-  FbtnFishFeed.Top := 186;
+  FbtnFishFeed.Top := 218;
   FbtnFishFeed.Width := 60;
   FbtnFishFeed.OnClick := BtnFishFeedClick;
   FStatusBar := TStatusBar.Create(Self);
@@ -689,7 +700,7 @@ begin
   ConnChange(nil);
 
   ClientWidth := 456;
-  ClientHeight := 664;
+  ClientHeight := 696;
 end;
 
 procedure TFormMain.SetDoubleBufferedRec(Ctrl: TWinControl);
@@ -1455,6 +1466,8 @@ var
 begin
   FLstFish.Items.Clear;
   SetLength(FFishSlots, 0);
+  SetLength(FFishSpeciesList, 0);
+  SetLength(FFishColorList, 0);
   if not SendCfgAndRead('FISHLIST', True, resp) then
     Exit;
   lines := TStringList.Create;
@@ -1483,9 +1496,15 @@ begin
       colorName := '';
       if (co >= 0) and (co < FcbFishColor.Items.Count) then
         colorName := FcbFishColor.Items[co];
+      if sp = 255 then
+        colorName := Format('sprite %d', [co]);
       FLstFish.Items.Add(Format('#%d  %s  %s  %s', [slot, name, sizeName, colorName]));
       SetLength(FFishSlots, Length(FFishSlots) + 1);
       FFishSlots[High(FFishSlots)] := slot;
+      SetLength(FFishSpeciesList, Length(FFishSpeciesList) + 1);
+      FFishSpeciesList[High(FFishSpeciesList)] := sp;
+      SetLength(FFishColorList, Length(FFishColorList) + 1);
+      FFishColorList[High(FFishColorList)] := co;
     end;
   finally
     lines.Free;
@@ -1524,6 +1543,93 @@ begin
   end
   else
     FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
+procedure TFormMain.BtnFishEditClick(Sender: TObject);
+var
+  idx, slot, sp: Integer;
+  resp: RawByteString;
+  txt, line: string;
+  p, q, i, w, h: Integer;
+  hex: string;
+  f: TFishPaintForm;
+begin
+  idx := FLstFish.ItemIndex;
+  if (idx < 0) or (idx >= Length(FFishSlots)) or (idx >= Length(FFishSpeciesList)) then
+  begin
+    FStatusBar.SimpleText := T('请先在列表里选中一条手绘鱼', 'Select a painted fish first');
+    Exit;
+  end;
+  sp := FFishSpeciesList[idx];
+  if sp <> 255 then
+  begin
+    ShowMessage(T('只能编辑手绘鱼（先点“手绘鱼”新建）', 'Only painted fish can be edited'));
+    Exit;
+  end;
+  slot := FFishSlots[idx];
+  if not SendCfgAndRead(AnsiString(Format('GETSPR %d', [slot])), True, resp) then
+  begin
+    FStatusBar.SimpleText := T('读取像素失败', 'Failed to read sprite');
+    Exit;
+  end;
+  txt := string(AnsiString(resp));
+  if Copy(txt, 1, 3) <> 'SPR' then
+  begin
+    FStatusBar.SimpleText := T('读取像素失败', 'Failed to read sprite');
+    Exit;
+  end;
+  line := Copy(txt, 1, Pos(#10, txt) - 1);
+  // 解析 "SPR w h"
+  p := 5;
+  w := StrToIntDef(Copy(line, p, Pos(#13, line) - p), 0);
+  // 简单起见：按空格解析
+  w := 0;
+  h := 0;
+  i := 1;
+  // 跳过 SPR
+  while (i <= Length(line)) and (line[i] <> ' ') do
+    Inc(i);
+  while (i <= Length(line)) and (line[i] = ' ') do
+    Inc(i);
+  q := i;
+  while (q <= Length(line)) and (line[q] <> ' ') do
+    Inc(q);
+  w := StrToIntDef(Copy(line, i, q - i), 0);
+  i := q;
+  while (i <= Length(line)) and (line[i] = ' ') do
+    Inc(i);
+  q := i;
+  while (q <= Length(line)) and (line[q] >= '0') and (line[q] <= '9') do
+    Inc(q);
+  h := StrToIntDef(Copy(line, i, q - i), 0);
+  // 第二行 = 十六进制像素
+  p := Pos(#10, txt) + 1;
+  hex := Trim(Copy(txt, p, Length(txt) - p));
+  // 只取第一个换行前
+  q := Pos(#10, hex);
+  if q > 0 then
+    hex := Copy(hex, 1, q - 1);
+  hex := Trim(hex);
+
+  f := TFishPaintForm.Create(Self);
+  try
+    f.SizeLevel := FcbFishSize.ItemIndex;
+    if f.SizeLevel < 0 then
+      f.SizeLevel := 2;
+    f.Slot := FFishColorList[idx];
+    f.LoadSprite(hex, w, h);
+    if f.ShowModal = mrOk then
+    begin
+      if SendCfgAndRead(f.GetPayload, False, resp, 5) then
+      begin
+        FStatusBar.SimpleText := T('手绘鱼已更新', 'Painted fish updated');
+        RefreshFishList;
+      end
+      else
+        FStatusBar.SimpleText := T('发送失败', 'Send failed');
+    end;
+  finally
+    f.Free;
+  end;
 end;
 procedure TFormMain.BtnFishPaintClick(Sender: TObject);
 var

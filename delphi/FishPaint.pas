@@ -25,6 +25,7 @@ type
     FErase: Boolean;
     FDown: Boolean;
     FSizeLevel: Integer;
+    FSlot: Integer;
     procedure DoPaint(Sender: TObject);
     procedure DoMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
@@ -41,7 +42,9 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     function GetPayload: RawByteString;
+    procedure LoadSprite(const Hex: string; W, H: Integer);
     property SizeLevel: Integer read FSizeLevel write FSizeLevel;
+    property Slot: Integer read FSlot write FSlot;
   end;
 
 implementation
@@ -57,6 +60,7 @@ begin
   ClientWidth := 540;
   ClientHeight := 330;
   FSizeLevel := 2;
+  FSlot := 255;
   FCur := 2;
 
   FPal[0] := clBlack;
@@ -251,6 +255,43 @@ begin
   ModalResult := mrCancel;
 end;
 
+function PaintColorTo565(c: TColor): Integer;
+var
+  r, g, b: Integer;
+begin
+  r := GetRValue(c);
+  g := GetGValue(c);
+  b := GetBValue(c);
+  Result := ((r and $F8) shl 8) or ((g and $FC) shl 3) or (b shr 3);
+end;
+
+procedure TFishPaintForm.LoadSprite(const Hex: string; W, H: Integer);
+var
+  pal565: array[0..15] of Integer;
+  x, y, i, v, p: Integer;
+begin
+  if (W <> PAINT_W) or (H <> PAINT_H) then
+    Exit;
+  for i := 0 to 15 do
+    pal565[i] := PaintColorTo565(FPal[i]);
+  for y := 0 to PAINT_H - 1 do
+    for x := 0 to PAINT_W - 1 do
+    begin
+      v := 0;
+      p := (y * PAINT_W + x) * 4 + 1;
+      if p + 3 <= Length(Hex) then
+        v := StrToIntDef('$' + Copy(Hex, p, 4), 0);
+      FColors[x, y] := -1;
+      if v <> 0 then
+        for i := 0 to 15 do
+          if pal565[i] = v then
+          begin
+            FColors[x, y] := i;
+            Break;
+          end;
+    end;
+  FPaint.Invalidate;
+end;
 function TFishPaintForm.GetPayload: RawByteString;
 var
   x, y, idx, v, r, g, b: Integer;
@@ -273,7 +314,7 @@ begin
         b := GetBValue(c);
         v := ((r and $F8) shl 8) or ((g and $FC) shl 3) or (b shr 3);
       end;
-      idx := 5 + (y * PAINT_W + x) * 2;
+      idx := 6 + (y * PAINT_W + x) * 2;
       Result[idx] := AnsiChar(Byte(v and $FF));
       Result[idx + 1] := AnsiChar(Byte((v shr 8) and $FF));
     end;

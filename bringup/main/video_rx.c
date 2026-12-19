@@ -183,6 +183,24 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (s_writer != NULL) {
                             s_writer(r, strlen(r));
                         }
+                    } else if (s_need > 7 && memcmp(s_payload, "GETSPR ", 7) == 0) {
+                        int fs = -1;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        if (sscanf(tbuf, "GETSPR %d", &fs) == 1 && fs >= 0 && fs < 16) {
+                            char *sbuf = (char *)s_payload;
+                            int slen = fish_legacy_format_sprite((uint8_t)fs, sbuf, 8192);
+                            if (slen > 0) {
+                                if (s_writer != NULL) s_writer(sbuf, (size_t)slen);
+                            } else if (s_writer != NULL) {
+                                const char *r = "SPRERR\n#END\n";
+                                s_writer(r, strlen(r));
+                            }
+                        } else if (s_writer != NULL) {
+                            const char *r = "SPRERR\n#END\n";
+                            s_writer(r, strlen(r));
+                        }
                     } else if (s_need > 5 && memcmp(s_payload, "FEED ", 5) == 0) {
                         int k = 0;
                         char tbuf[12];
