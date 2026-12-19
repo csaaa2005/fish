@@ -8,7 +8,7 @@ uses
   System.IniFiles,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
-  FishStream, FishFrame, FishCapture, FishLang, FishSerial, FishWinUsb, FishWlan;
+  FishStream, FishFrame, FishCapture, FishLang, FishSerial, FishWinUsb, FishWlan, FishPaint;
 
 const
   APP_TITLE = 'Fish 副屏';
@@ -74,6 +74,9 @@ type
     FcbFishRegion: TComboBox;
     FbtnFishRegion: TButton;
     FbtnFishFeed: TButton;
+    FcbFishMode: TComboBox;
+    FbtnFishMode: TButton;
+    FbtnFishPaint: TButton;
     FbtnFishList: TButton;
     FbtnFishDel: TButton;
     FFishSlots: array of Integer;
@@ -117,6 +120,8 @@ type
     procedure RefreshFishList;
     procedure BtnFishRegionClick(Sender: TObject);
     procedure BtnFishFeedClick(Sender: TObject);
+    procedure BtnFishModeClick(Sender: TObject);
+    procedure BtnFishPaintClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -503,7 +508,7 @@ begin
   gb.Left := 12;
   gb.Top := 382;
   gb.Width := 430;
-  gb.Height := 200;
+  gb.Height := 250;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
@@ -616,10 +621,41 @@ begin
   FbtnFishSpeed.Top := 60;
   FbtnFishSpeed.Width := 60;
   FbtnFishSpeed.OnClick := BtnFishSpeedClick;
+  lbl := TLabel.Create(Self);
+  lbl.Parent := gb;
+  lbl.Caption := T('显示', 'Show');
+  lbl.Left := 12;
+  lbl.Top := 96;
+
+  FcbFishMode := TComboBox.Create(Self);
+  FcbFishMode.Parent := gb;
+  FcbFishMode.Left := 54;
+  FcbFishMode.Top := 92;
+  FcbFishMode.Width := 90;
+  FcbFishMode.Style := csDropDownList;
+  FcbFishMode.Items.Add(T('鱼骨', 'Bone'));
+  FcbFishMode.Items.Add(T('像素鱼', 'Pixel fish'));
+  FcbFishMode.ItemIndex := 0;
+
+  FbtnFishMode := TButton.Create(Self);
+  FbtnFishMode.Parent := gb;
+  FbtnFishMode.Caption := T('应用', 'Apply');
+  FbtnFishMode.Left := 152;
+  FbtnFishMode.Top := 90;
+  FbtnFishMode.Width := 50;
+  FbtnFishMode.OnClick := BtnFishModeClick;
+
+  FbtnFishPaint := TButton.Create(Self);
+  FbtnFishPaint.Parent := gb;
+  FbtnFishPaint.Caption := T('手绘鱼', 'Paint');
+  FbtnFishPaint.Left := 322;
+  FbtnFishPaint.Top := 218;
+  FbtnFishPaint.Width := 60;
+  FbtnFishPaint.OnClick := BtnFishPaintClick;
   FLstFish := TListBox.Create(Self);
   FLstFish.Parent := gb;
   FLstFish.Left := 12;
-  FLstFish.Top := 92;
+  FLstFish.Top := 122;
   FLstFish.Width := 300;
   FLstFish.Height := 92;
 
@@ -627,7 +663,7 @@ begin
   FbtnFishList.Parent := gb;
   FbtnFishList.Caption := T('刷新', 'Refresh');
   FbtnFishList.Left := 322;
-  FbtnFishList.Top := 92;
+  FbtnFishList.Top := 122;
   FbtnFishList.Width := 60;
   FbtnFishList.OnClick := BtnFishListClick;
 
@@ -635,7 +671,7 @@ begin
   FbtnFishDel.Parent := gb;
   FbtnFishDel.Caption := T('删除', 'Delete');
   FbtnFishDel.Left := 322;
-  FbtnFishDel.Top := 124;
+  FbtnFishDel.Top := 154;
   FbtnFishDel.Width := 60;
   FbtnFishDel.OnClick := BtnFishDelClick;
   lbl := TLabel.Create(Self);
@@ -668,7 +704,7 @@ begin
   FbtnFishFeed.Parent := gb;
   FbtnFishFeed.Caption := T('喂食', 'Feed');
   FbtnFishFeed.Left := 322;
-  FbtnFishFeed.Top := 154;
+  FbtnFishFeed.Top := 186;
   FbtnFishFeed.Width := 60;
   FbtnFishFeed.OnClick := BtnFishFeedClick;
   FStatusBar := TStatusBar.Create(Self);
@@ -680,7 +716,7 @@ begin
   ConnChange(nil);
 
   ClientWidth := 456;
-  ClientHeight := 614;
+  ClientHeight := 664;
 end;
 
 procedure TFormMain.SetDoubleBufferedRec(Ctrl: TWinControl);
@@ -1461,10 +1497,12 @@ begin
       sp := ReadIntAt(s, j);
       sz := ReadIntAt(s, j);
       co := ReadIntAt(s, j);
-      if (slot < 0) or (sp < 0) or (sp > 27) then
+      if (slot < 0) or (sp < 0) or ((sp > 27) and (sp <> 255)) then
         Continue;
       name := '';
-      if sp < FcbFishSpecies.Items.Count then
+      if sp = 255 then
+        name := T('手绘鱼', 'Painted fish')
+      else if sp < FcbFishSpecies.Items.Count then
         name := FcbFishSpecies.Items[sp];
       sizeName := '';
       if (sz >= 0) and (sz < FcbFishSize.Items.Count) then
@@ -1513,6 +1551,51 @@ begin
   end
   else
     FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
+procedure TFormMain.BtnFishModeClick(Sender: TObject);
+var
+  m: Integer;
+  resp: RawByteString;
+begin
+  m := FcbFishMode.ItemIndex;
+  if m < 0 then
+    m := 0;
+  if SendCfgAndRead(AnsiString(Format('MODE %d', [m])), True, resp) then
+  begin
+    if Pos('MODEOK', string(resp)) > 0 then
+      FStatusBar.SimpleText := T('显示已切换：', 'Display switched: ') + FcbFishMode.Items[m]
+    else
+      FStatusBar.SimpleText := T('切换失败', 'Switch failed');
+  end
+  else
+    FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
+
+procedure TFormMain.BtnFishPaintClick(Sender: TObject);
+var
+  f: TFishPaintForm;
+  sz: Integer;
+  resp: RawByteString;
+begin
+  f := TFishPaintForm.Create(Self);
+  try
+    sz := FcbFishSize.ItemIndex;
+    if sz < 0 then
+      sz := 2;
+    f.SizeLevel := sz;
+    if f.ShowModal = mrOk then
+    begin
+      if SendCfgAndRead(f.GetPayload, False, resp, 5) then
+      begin
+        FStatusBar.SimpleText := T('手绘鱼已发送', 'Painted fish sent');
+        RefreshFishList;
+      end
+      else
+        FStatusBar.SimpleText := T('发送失败', 'Send failed');
+    end;
+  finally
+    f.Free;
+  end;
 end;
 procedure TFormMain.BtnFishListClick(Sender: TObject);
 begin

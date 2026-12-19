@@ -9,6 +9,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include <stdlib.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -70,6 +71,15 @@ typedef struct {
 } legacy_food_t;
 
 static legacy_food_t s_food[LEGACY_FOODS];
+/* 手绘自定义鱼 */
+#define CUSTOM_SPECIES 0xFF
+static uint8_t s_custom_w = 0, s_custom_h = 0;
+static uint16_t *s_custom = NULL;
+
+static void custom_save(void);
+static void custom_load(void);
+
+static uint8_t s_display_mode = 0;   /* 0 鱼骨 / 1 像素鱼 */
 static uint32_t s_startle_until = 0;
 static bool s_sleep = false;
 static legacy_fish_t s_fish[LEGACY_MAX];
@@ -207,6 +217,10 @@ static void draw_fish(uint16_t *fb, const legacy_fish_t *f)
     if (!f->used) {
         return;
     }
+    if (f->species == CUSTOM_SPECIES) {
+        draw_custom_fish(fb, f);
+        return;
+    }
     const legacy_species_t *sp = &fish_db[f->species];
 
     const float growth = fish_scale_growth(f->growth);
@@ -302,7 +316,7 @@ static void update_fish(legacy_fish_t *f, float dt, uint32_t now, int slot)
     if (!f->used) {
         return;
     }
-    const legacy_species_t *sp = &fish_db[f->species];
+    const legacy_species_t *sp = &fish_db[f->species < 28 ? f->species : 0];
     const float growth = fish_scale_growth(f->growth);
     const float size = 1.48f * growth;
     const float half_w = size * sp->width * 0.5f;
@@ -544,7 +558,7 @@ static void load_roster(void)
         f->shiny = p[2];
         f->marked = p[3];
         memcpy(&f->growth, p + 4, 4);
-        if (f->species >= 28) {
+        if (f->species >= 28 && f->species != CUSTOM_SPECIES) {
             f->species = 0;
         }
         if (f->variant > 2) {
@@ -660,6 +674,26 @@ static void food_update(float dt)
     }
 }
 
+bool fish_legacy_set_mode(uint8_t mode)
+{
+    if (mode > 1) {
+        return false;
+    }
+    s_display_mode = mode;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "mode", mode);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    printf("fish: display mode=%u (%s)\n", (unsigned)mode, mode ? "pixel" : "bone");
+    return true;
+}
+
+uint8_t fish_legacy_display_mode(void)
+{
+    return s_display_mode;
+}
 bool fish_legacy_set_region(uint8_t region)
 {
     if (region > 3) {
@@ -716,6 +750,178 @@ void fish_legacy_set_sleep(bool sleep)
 bool fish_legacy_sleeping(void)
 {
     return s_sleep;
+}
+/* ---------------- 手绘自定义鱼 ---------------- */
+
+static void custom_save(void)
+{
+    if (!s_custom || s_custom_w == 0 || s_custom_h == 0) {
+        return;
+    }
+    const size_t n = 2 + (size_t)s_custom_w * s_custom_h * 2;
+    uint8_t *buf = (uint8_t *)malloc(n);
+    if (!buf) {
+        return;
+    }
+    buf[0] = s_custom_w;
+    buf[1] = s_custom_h;
+    memcpy(buf + 2, s_custom, n - 2);
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_blob(h, "sprite", buf, n);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    free(buf);
+}
+
+static void custom_load(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    size_t len = 0;
+    if (nvs_get_blob(h, "sprite", NULL, &len) == ESP_OK && len > 2) {
+        uint8_t *buf = (uint8_t *)malloc(len);
+        if (buf) {
+            if (nvs_get_blob(h, "sprite", buf, &len) == ESP_OK) {
+                const uint8_t w = buf[0], hh = buf[1];
+                if (w >= 4 && w <= 64 && hh >= 4 && hh <= 64 && len >= 2 + (size_t)w * hh * 2) {
+                    if (!s_custom || s_custom_w != w || s_custom_h != hh) {
+                        free(s_custom);
+                        s_custom = (uint16_t *)malloc((size_t)w * hh * 2);
+                    }
+                    if (s_custom) {
+                        memcpy(s_custom, buf + 2, (size_t)w * hh * 2);
+                        s_custom_w = w;
+                        s_custom_h = hh;
+                    }
+                }
+            }
+            free(buf);
+        }
+    }
+    nvs_close(h);
+}
+
+static void draw_custom_fish(uint16_t *fb, const legacy_fish_t *f)
+{
+    if (!s_custom || s_custom_w == 0 || s_custom_h == 0) {
+        return;
+    }
+    const float growth = fish_scale_growth(f->growth);
+    const float body = 1.48f * growth;
+    const int face = f->facing_right ? 1 : -1;
+    const float effort = swim_effort(f);
+    const float angle = clampf(0.56f * course_angle(f->vy * face / (24.0f + fabsf(f->vx))), -0.5f, 0.5f);
+    const float bob = wave(f->tail_phase - 0.9f) * (1.4f + 1.4f * effort);
+    const float px = f->x, py = f->y + bob;
+    const float cs = wave(angle + 1.57079633f), sn = wave(angle);
+    const float tail = wave(f->tail_phase) * (3.5f + 3.5f * effort);
+    const int w = s_custom_w, h = s_custom_h;
+    const float inv_size = 1.0f / body, inv_w = 1.0f / (float)w;
+    const float half_w = w * body * 0.5f, half_h = h * body * 0.5f;
+    const float flex = fabsf(tail) * growth;
+    const int dx = (int)(half_w * fabsf(cs) + (half_h + flex) * fabsf(sn)) + 3;
+    const int dy = (int)(half_w * fabsf(sn) + (half_h + flex) * fabsf(cs)) + 3;
+    int fy0 = (int)py - dy, fy1 = (int)py + dy, fx0 = (int)px - dx, fx1 = (int)px + dx;
+    if (fy0 < 0) fy0 = 0;
+    if (fx0 < 0) fx0 = 0;
+    if (fy1 > LH - 1) fy1 = LH - 1;
+    if (fx1 > LW - 1) fx1 = LW - 1;
+    float bend[64];
+    for (int sx = 0; sx < w && sx < 64; sx++) {
+        const float spine = (float)sx - w * 0.5f;
+        const float rear = clampf((-spine * inv_w - 0.18f) * 3.125f, 0.0f, 1.0f);
+        bend[sx] = tail * rear * rear * growth;
+    }
+    for (int y = fy0; y <= fy1; y++) {
+        const float yy = (float)y - py;
+        for (int x = fx0; x <= fx1; x++) {
+            const float xx = (float)x - px;
+            const float along = (xx * cs + yy * sn) * face;
+            const float sample_x = along * inv_size + w * 0.5f + 0.5f;
+            if (sample_x < 0.0f || sample_x >= (float)w) continue;
+            const int sx = (int)sample_x;
+            const float offset = (yy * cs - xx * sn) - bend[sx];
+            const float sample_y = offset * inv_size + h * 0.5f + 0.5f;
+            if (sample_y < 0.0f || sample_y >= (float)h) continue;
+            const int sy = (int)sample_y;
+            const uint16_t color = s_custom[sy * w + sx];
+            if (color) put_px(fb, x, y, color);
+        }
+    }
+}
+
+bool fish_legacy_upload_sprite(const uint8_t *data, size_t len)
+{
+    if (!data || len < 4) {
+        return false;
+    }
+    const uint8_t w = data[0], h = data[1], size = data[2];
+    if (w < 4 || w > 64 || h < 4 || h > 64) {
+        return false;
+    }
+    if (len < 4 + (size_t)w * h * 2) {
+        return false;
+    }
+    uint16_t *px = (uint16_t *)malloc((size_t)w * h * 2);
+    if (!px) {
+        return false;
+    }
+    memcpy(px, data + 4, (size_t)w * h * 2);
+    free(s_custom);
+    s_custom = px;
+    s_custom_w = w;
+    s_custom_h = h;
+    custom_save();
+
+    int slot = -1;
+    int free_slot = -1;
+    for (int i = 0; i < LEGACY_MAX; i++) {
+        if (s_fish[i].used && s_fish[i].species == CUSTOM_SPECIES) {
+            slot = i;
+            break;
+        }
+        if (!s_fish[i].used && free_slot < 0) {
+            free_slot = i;
+        }
+    }
+    if (slot < 0) {
+        slot = free_slot;
+    }
+    if (slot < 0) {
+        printf("fish: tank full for custom\n");
+        return true;
+    }
+    legacy_fish_t *f = &s_fish[slot];
+    if (!f->used) {
+        memset(f, 0, sizeof(*f));
+        f->used = 1;
+        f->species = CUSTOM_SPECIES;
+        f->variant = 0;
+        f->shiny = 0;
+        f->id = s_next_id++;
+        f->x = 40.0f + (float)(esp_random() % 160);
+        f->y = 70.0f + (float)(esp_random() % 110);
+        f->depth = f->y;
+        f->goal_x = f->x;
+        f->facing_right = (esp_random() & 1) ? 1 : 0;
+        f->cruise = 0.85f;
+        f->tail_phase = (float)(esp_random() % 628) * 0.01f;
+        f->kick = f->tail_phase;
+        f->activity = 0.75f + (float)(esp_random() % 51) * 0.01f;
+        f->social = 0.25f + (float)(esp_random() % 76) * 0.01f;
+        for (int k = 0; k < LEGACY_HIST; k++) {
+            f->path[k].x = f->x;
+            f->path[k].y = f->y;
+        }
+    }
+    f->growth = (uint32_t)(size > 4 ? 4 : size) * (LEGACY_ADULT / 4);
+    save_roster();
+    printf("fish: custom sprite %ux%u added (slot %d)\n", (unsigned)w, (unsigned)h, slot);
+    return true;
 }
 bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour)
 {
@@ -798,7 +1004,7 @@ static void legacy_task(void *arg)
     int64_t last_us = boot_us;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(LEGACY_PERIOD_MS));
-        if (fish_legacy_count() == 0) {
+        if (s_display_mode != 1) {
             continue;
         }
         const int64_t now_us = esp_timer_get_time();
@@ -856,6 +1062,17 @@ bool fish_legacy_start(void)
         if (region > 3) region = 0;
         tank_scene_set_region(region);
     }
+    {
+        uint8_t m = 0;
+        nvs_handle_t h;
+        if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+            size_t len = sizeof(m);
+            nvs_get_u8(h, "mode", &m);
+            nvs_close(h);
+        }
+        s_display_mode = (m <= 1) ? m : 0;
+    }
+    custom_load();
     load_roster();
     printf("fish: loaded %u fish from NVS, speed=%u\n", fish_legacy_count(), s_speed_level);
     s_started = true;

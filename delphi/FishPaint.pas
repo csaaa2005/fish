@@ -1,0 +1,282 @@
+unit FishPaint;
+
+interface
+
+uses
+  Winapi.Windows, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls,
+  Vcl.Forms, Vcl.StdCtrls, Vcl.ExtCtrls;
+
+const
+  PAINT_W = 24;
+  PAINT_H = 24;
+  PAINT_CELL = 12;
+
+type
+  TFishPaintForm = class(TForm)
+  private
+    FPaint: TPaintBox;
+    FPalette: TPaintBox;
+    FBtnClear: TButton;
+    FBtnOk: TButton;
+    FBtnCancel: TButton;
+    FColors: array[0..PAINT_W - 1, 0..PAINT_H - 1] of Integer;
+    FPal: array[0..15] of TColor;
+    FCur: Integer;
+    FErase: Boolean;
+    FDown: Boolean;
+    FSizeLevel: Integer;
+    procedure DoPaint(Sender: TObject);
+    procedure DoMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure DoMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure DoMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure DoPalettePaint(Sender: TObject);
+    procedure DoPaletteDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure DoClear(Sender: TObject);
+    procedure DoOk(Sender: TObject);
+    procedure DoCancel(Sender: TObject);
+    procedure PutCell(X, Y: Integer);
+  public
+    constructor Create(AOwner: TComponent); override;
+    function GetPayload: RawByteString;
+    property SizeLevel: Integer read FSizeLevel write FSizeLevel;
+  end;
+
+implementation
+
+constructor TFishPaintForm.Create(AOwner: TComponent);
+var
+  i, x, y: Integer;
+begin
+  inherited CreateNew(AOwner);
+  Caption := '手绘鱼（鱼头朝右，尾巴在左）';
+  BorderStyle := bsDialog;
+  Position := poScreenCenter;
+  ClientWidth := 540;
+  ClientHeight := 330;
+  FSizeLevel := 2;
+  FCur := 2;
+
+  FPal[0] := clBlack;
+  FPal[1] := clWhite;
+  FPal[2] := clRed;
+  FPal[3] := RGB(255, 128, 0);
+  FPal[4] := clYellow;
+  FPal[5] := RGB(0, 200, 0);
+  FPal[6] := clAqua;
+  FPal[7] := clBlue;
+  FPal[8] := RGB(128, 0, 255);
+  FPal[9] := clFuchsia;
+  FPal[10] := RGB(160, 100, 60);
+  FPal[11] := clGray;
+  FPal[12] := clSilver;
+  FPal[13] := RGB(0, 128, 128);
+  FPal[14] := RGB(255, 180, 180);
+  FPal[15] := RGB(200, 230, 160);
+
+  for y := 0 to PAINT_H - 1 do
+    for x := 0 to PAINT_W - 1 do
+      FColors[x, y] := -1;
+
+  FPaint := TPaintBox.Create(Self);
+  FPaint.Parent := Self;
+  FPaint.Left := 12;
+  FPaint.Top := 12;
+  FPaint.Width := PAINT_W * PAINT_CELL;
+  FPaint.Height := PAINT_H * PAINT_CELL;
+  FPaint.OnPaint := DoPaint;
+  FPaint.OnMouseDown := DoMouseDown;
+  FPaint.OnMouseMove := DoMouseMove;
+  FPaint.OnMouseUp := DoMouseUp;
+
+  FPalette := TPaintBox.Create(Self);
+  FPalette.Parent := Self;
+  FPalette.Left := 312;
+  FPalette.Top := 12;
+  FPalette.Width := 8 * 26;
+  FPalette.Height := 2 * 26;
+  FPalette.OnPaint := DoPalettePaint;
+  FPalette.OnMouseDown := DoPaletteDown;
+
+  FBtnClear := TButton.Create(Self);
+  FBtnClear.Parent := Self;
+  FBtnClear.Caption := '清空';
+  FBtnClear.Left := 312;
+  FBtnClear.Top := 76;
+  FBtnClear.Width := 80;
+  FBtnClear.OnClick := DoClear;
+
+  FBtnOk := TButton.Create(Self);
+  FBtnOk.Parent := Self;
+  FBtnOk.Caption := '发送到设备';
+  FBtnOk.Left := 312;
+  FBtnOk.Top := 112;
+  FBtnOk.Width := 100;
+  FBtnOk.OnClick := DoOk;
+
+  FBtnCancel := TButton.Create(Self);
+  FBtnCancel.Parent := Self;
+  FBtnCancel.Caption := '取消';
+  FBtnCancel.Left := 312;
+  FBtnCancel.Top := 148;
+  FBtnCancel.Width := 80;
+  FBtnCancel.OnClick := DoCancel;
+end;
+
+procedure TFishPaintForm.DoPaint(Sender: TObject);
+var
+  x, y: Integer;
+begin
+  with FPaint.Canvas do
+  begin
+    Brush.Color := clBlack;
+    FillRect(Rect(0, 0, PAINT_W * PAINT_CELL, PAINT_H * PAINT_CELL));
+    for y := 0 to PAINT_H - 1 do
+      for x := 0 to PAINT_W - 1 do
+        if FColors[x, y] >= 0 then
+        begin
+          Brush.Color := FPal[FColors[x, y]];
+          FillRect(Rect(x * PAINT_CELL, y * PAINT_CELL,
+            (x + 1) * PAINT_CELL, (y + 1) * PAINT_CELL));
+        end;
+    Pen.Color := $00404040;
+    for x := 0 to PAINT_W do
+    begin
+      MoveTo(x * PAINT_CELL, 0);
+      LineTo(x * PAINT_CELL, PAINT_H * PAINT_CELL);
+    end;
+    for y := 0 to PAINT_H do
+    begin
+      MoveTo(0, y * PAINT_CELL);
+      LineTo(PAINT_W * PAINT_CELL, y * PAINT_CELL);
+    end;
+  end;
+end;
+
+procedure TFishPaintForm.PutCell(X, Y: Integer);
+var
+  cx, cy: Integer;
+begin
+  if FPaint = nil then
+    Exit;
+  cx := X div PAINT_CELL;
+  cy := Y div PAINT_CELL;
+  if (cx < 0) or (cx >= PAINT_W) or (cy < 0) or (cy >= PAINT_H) then
+    Exit;
+  if FErase then
+    FColors[cx, cy] := -1
+  else
+    FColors[cx, cy] := FCur;
+  FPaint.Invalidate;
+end;
+
+procedure TFishPaintForm.DoMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  FErase := Button = mbRight;
+  FDown := True;
+  PutCell(X, Y);
+end;
+
+procedure TFishPaintForm.DoMouseMove(Sender: TObject; Shift: TShiftState;
+  X, Y: Integer);
+begin
+  if FDown then
+    PutCell(X, Y);
+end;
+
+procedure TFishPaintForm.DoMouseUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  FDown := False;
+end;
+
+procedure TFishPaintForm.DoPalettePaint(Sender: TObject);
+var
+  i, col, row: Integer;
+begin
+  with FPalette.Canvas do
+  begin
+    Brush.Color := clBlack;
+    FillRect(Rect(0, 0, FPalette.Width, FPalette.Height));
+    for i := 0 to 15 do
+    begin
+      col := i mod 8;
+      row := i div 8;
+      Brush.Color := FPal[i];
+      FillRect(Rect(col * 26, row * 26, col * 26 + 24, row * 26 + 24));
+      Pen.Color := clGray;
+      Rectangle(col * 26, row * 26, col * 26 + 24, row * 26 + 24);
+      if i = FCur then
+      begin
+        Pen.Color := clWhite;
+        Rectangle(col * 26, row * 26, col * 26 + 24, row * 26 + 24);
+      end;
+    end;
+  end;
+end;
+
+procedure TFishPaintForm.DoPaletteDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+var
+  i: Integer;
+begin
+  i := (X div 26) + (Y div 26) * 8;
+  if (i >= 0) and (i <= 15) then
+  begin
+    FCur := i;
+    FPalette.Invalidate;
+  end;
+end;
+
+procedure TFishPaintForm.DoClear(Sender: TObject);
+var
+  x, y: Integer;
+begin
+  for y := 0 to PAINT_H - 1 do
+    for x := 0 to PAINT_W - 1 do
+      FColors[x, y] := -1;
+  FPaint.Invalidate;
+end;
+
+procedure TFishPaintForm.DoOk(Sender: TObject);
+begin
+  ModalResult := mrOk;
+end;
+
+procedure TFishPaintForm.DoCancel(Sender: TObject);
+begin
+  ModalResult := mrCancel;
+end;
+
+function TFishPaintForm.GetPayload: RawByteString;
+var
+  x, y, idx, v, r, g, b: Integer;
+  c: TColor;
+begin
+  SetLength(Result, 4 + PAINT_W * PAINT_H * 2);
+  Result[1] := AnsiChar(Byte(PAINT_W));
+  Result[2] := AnsiChar(Byte(PAINT_H));
+  Result[3] := AnsiChar(Byte(FSizeLevel and $FF));
+  Result[4] := #0;
+  for y := 0 to PAINT_H - 1 do
+    for x := 0 to PAINT_W - 1 do
+    begin
+      v := 0;
+      if FColors[x, y] >= 0 then
+      begin
+        c := FPal[FColors[x, y]];
+        r := GetRValue(c);
+        g := GetGValue(c);
+        b := GetBValue(c);
+        v := ((r and $F8) shl 8) or ((g and $FC) shl 3) or (b shr 3);
+      end;
+      idx := 5 + (y * PAINT_W + x) * 2;
+      Result[idx] := AnsiChar(Byte(v and $FF));
+      Result[idx + 1] := AnsiChar(Byte((v shr 8) and $FF));
+    end;
+end;
+
+end.

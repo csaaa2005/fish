@@ -38,6 +38,8 @@ uint8_t fish_legacy_speed(void);
 
 /* 喂食（kind 0..3）*/
 bool fish_legacy_feed(uint8_t kind);
+/* 手绘鱼像素图：data = [w][h][size][0] + w*h*2 RGB565(LE)，存 NVS 并加一条鱼 */
+bool fish_legacy_upload_sprite(const uint8_t *data, size_t len);
 /* 受惊（声控等以后调用）：鱼四处乱窜约 1.5 秒 */
 void fish_legacy_startle(void);
 /* 睡觉开关（声控等以后调用）*/
@@ -45,6 +47,9 @@ void fish_legacy_set_sleep(bool sleep);
 bool fish_legacy_sleeping(void);
 /* 区域 0..3（青蓝/紫/珊瑚/白光），存 NVS */
 bool fish_legacy_set_region(uint8_t region);
+/* 显示模式：0 = 鱼骨动画，1 = 像素鱼缸（存 NVS） */
+bool fish_legacy_set_mode(uint8_t mode);
+uint8_t fish_legacy_display_mode(void);
 uint8_t fish_legacy_region(void);
 
 #ifdef __cplusplus

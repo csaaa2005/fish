@@ -2,7 +2,8 @@
 
 uses
   Vcl.Forms,
-  FishPCMain in 'FishPCMain.pas' {FormMain};
+  FishPCMain in 'FishPCMain.pas' {FormMain},
+  FishPaint in 'FishPaint.pas';
 
 {$R *.res}
 

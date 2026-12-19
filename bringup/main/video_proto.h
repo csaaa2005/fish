@@ -34,6 +34,8 @@ extern "C" {
 #define VPROTO_TYPE_CFG     3
 /* OTA 固件分片：payload = 固件 bin 的连续字节（见 fish_ota.h） */
 #define VPROTO_TYPE_OTA     4
+/* 手绘自定义鱼像素图：payload = [w][h][size][pad] + w*h*2 RGB565(LE) */
+#define VPROTO_TYPE_CUSTOM  5
 
 /* 设备 → PC 的流控应答：每显示完一帧回 1 字节 ACK，PC 收到后再发下一帧 */
 #define VPROTO_ACK          0xA5

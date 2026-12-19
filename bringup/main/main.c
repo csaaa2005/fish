@@ -137,7 +137,7 @@ void app_main(void)
     if (lcd_ok) {
         fish_anim_start();
 /* LegacyMemoryPool 鱼/布景：先回到鱼骨原始版，不启动；要恢复改成 1 */
-#define ENABLE_LEGACY_FISH 0
+#define ENABLE_LEGACY_FISH 1   /* 1 = 启动像素鱼缸（可与鱼骨通过 MODE 切换） */
 #if ENABLE_LEGACY_FISH
         fish_legacy_start();
 #endif
