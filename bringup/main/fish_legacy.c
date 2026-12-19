@@ -159,7 +159,8 @@ static void draw_fish(uint16_t *fb, const legacy_fish_t *f)
     }
     const float bob = wave(f->tail_phase - 0.9f) * (1.4f + 1.4f * effort);
     const float px = f->x, py = f->y + bob;
-    const float cs = wave(draw_angle), sn = wave(draw_angle + 1.57079633f);
+    /* 注意：cs 必须是 cos（wave(a+π/2)），sn 是 sin（wave(a)）—— 写反会让整条鱼转 90° */
+    const float cs = wave(draw_angle + 1.57079633f), sn = wave(draw_angle);
     const float tail = wave(f->tail_phase) * (3.5f + 3.5f * effort);
 
     const unsigned cw = ((f->variant <= 2 ? f->variant : 0) * 2) + (f->shiny ? 1 : 0);
