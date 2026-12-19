@@ -1,4 +1,4 @@
-﻿unit FishPCMain;
+unit FishPCMain;
 
 interface
 
@@ -1506,8 +1506,10 @@ begin
   if SendCfgAndRead(AnsiString(Format('FISH %d %d %d', [sp, sz, col])), True, resp) then
   begin
     if Pos('FISHOK', string(resp)) > 0 then
+    begin
       FStatusBar.SimpleText := T('已放鱼：', 'Fish added: ') + FcbFishSpecies.Items[sp];
       RefreshFishList;
+    end
     else
       FStatusBar.SimpleText := T('放鱼失败（鱼缸已满？）', 'Add fish failed (tank full?)');
   end
