@@ -70,6 +70,10 @@ type
     FbtnFishAdd: TButton;
     FcbFishSpeed: TComboBox;
     FbtnFishSpeed: TButton;
+    FLstFish: TListBox;
+    FbtnFishList: TButton;
+    FbtnFishDel: TButton;
+    FFishSlots: array of Integer;
     { 扫描列表中每个 SSID 的原始字节（发配置时原样回传给设备） }
     FWifiRaw: array of RawByteString;
 
@@ -105,6 +109,9 @@ type
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure BtnFishAddClick(Sender: TObject);
     procedure BtnFishSpeedClick(Sender: TObject);
+    procedure BtnFishListClick(Sender: TObject);
+    procedure BtnFishDelClick(Sender: TObject);
+    procedure RefreshFishList;
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
@@ -491,7 +498,7 @@ begin
   gb.Left := 12;
   gb.Top := 382;
   gb.Width := 430;
-  gb.Height := 108;
+  gb.Height := 200;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := gb;
@@ -604,6 +611,28 @@ begin
   FbtnFishSpeed.Top := 60;
   FbtnFishSpeed.Width := 60;
   FbtnFishSpeed.OnClick := BtnFishSpeedClick;
+  FLstFish := TListBox.Create(Self);
+  FLstFish.Parent := gb;
+  FLstFish.Left := 12;
+  FLstFish.Top := 92;
+  FLstFish.Width := 300;
+  FLstFish.Height := 92;
+
+  FbtnFishList := TButton.Create(Self);
+  FbtnFishList.Parent := gb;
+  FbtnFishList.Caption := T('刷新', 'Refresh');
+  FbtnFishList.Left := 322;
+  FbtnFishList.Top := 92;
+  FbtnFishList.Width := 60;
+  FbtnFishList.OnClick := BtnFishListClick;
+
+  FbtnFishDel := TButton.Create(Self);
+  FbtnFishDel.Parent := gb;
+  FbtnFishDel.Caption := T('删除', 'Delete');
+  FbtnFishDel.Left := 322;
+  FbtnFishDel.Top := 124;
+  FbtnFishDel.Width := 60;
+  FbtnFishDel.OnClick := BtnFishDelClick;
   FStatusBar := TStatusBar.Create(Self);
   FStatusBar.Parent := Self;
   FStatusBar.SimpleText := T('就绪', 'Ready');
@@ -613,7 +642,7 @@ begin
   ConnChange(nil);
 
   ClientWidth := 456;
-  ClientHeight := 512;
+  ClientHeight := 614;
 end;
 
 procedure TFormMain.SetDoubleBufferedRec(Ctrl: TWinControl);
@@ -1356,6 +1385,92 @@ begin
     [FStream.FPS, FStream.LastSize]);
 end;
 
+procedure TFormMain.RefreshFishList;
+var
+  resp: RawByteString;
+  lines: TStringList;
+  i, j, slot, sp, sz, co: Integer;
+  s, name, sizeName, colorName: string;
+
+  function ReadIntAt(const S: string; var Pos: Integer): Integer;
+  var
+    e: Integer;
+  begin
+    while (Pos <= Length(S)) and (S[Pos] = ' ') do
+      Inc(Pos);
+    e := Pos;
+    while (e <= Length(S)) and (S[e] <> ' ') do
+      Inc(e);
+    Result := StrToIntDef(Copy(S, Pos, e - Pos), -1);
+    Pos := e;
+  end;
+
+begin
+  FLstFish.Items.Clear;
+  SetLength(FFishSlots, 0);
+  if not SendCfgAndRead('FISHLIST', True, resp) then
+    Exit;
+  lines := TStringList.Create;
+  try
+    lines.Text := string(AnsiString(resp));
+    for i := 0 to lines.Count - 1 do
+    begin
+      s := Trim(lines[i]);
+      if (s = '') or (s = 'FISHL') or (s = '#END') then
+        Continue;
+      j := 1;
+      slot := ReadIntAt(s, j);
+      sp := ReadIntAt(s, j);
+      sz := ReadIntAt(s, j);
+      co := ReadIntAt(s, j);
+      if (slot < 0) or (sp < 0) or (sp > 27) then
+        Continue;
+      name := '';
+      if sp < FcbFishSpecies.Items.Count then
+        name := FcbFishSpecies.Items[sp];
+      sizeName := '';
+      if (sz >= 0) and (sz < FcbFishSize.Items.Count) then
+        sizeName := FcbFishSize.Items[sz];
+      colorName := '';
+      if (co >= 0) and (co < FcbFishColor.Items.Count) then
+        colorName := FcbFishColor.Items[co];
+      FLstFish.Items.Add(Format('#%d  %s  %s  %s', [slot, name, sizeName, colorName]));
+      SetLength(FFishSlots, Length(FFishSlots) + 1);
+      FFishSlots[High(FFishSlots)] := slot;
+    end;
+  finally
+    lines.Free;
+  end;
+end;
+
+procedure TFormMain.BtnFishListClick(Sender: TObject);
+begin
+  RefreshFishList;
+end;
+
+procedure TFormMain.BtnFishDelClick(Sender: TObject);
+var
+  idx, slot: Integer;
+  resp: RawByteString;
+begin
+  idx := FLstFish.ItemIndex;
+  if (idx < 0) or (idx >= Length(FFishSlots)) then
+  begin
+    FStatusBar.SimpleText := T('请先在列表里选中一条鱼', 'Select a fish in the list first');
+    Exit;
+  end;
+  slot := FFishSlots[idx];
+  if SendCfgAndRead(AnsiString(Format('FISHDEL %d', [slot])), True, resp) then
+  begin
+    if Pos('FISHDELOK', string(resp)) > 0 then
+      FStatusBar.SimpleText := T('已删除', 'Deleted')
+    else
+      FStatusBar.SimpleText := T('删除失败', 'Delete failed');
+    RefreshFishList;
+  end
+  else
+    FStatusBar.SimpleText := T('发送失败', 'Send failed');
+end;
 procedure TFormMain.BtnFishSpeedClick(Sender: TObject);
 var
   lv: Integer;
@@ -1391,7 +1506,8 @@ begin
   if SendCfgAndRead(AnsiString(Format('FISH %d %d %d', [sp, sz, col])), True, resp) then
   begin
     if Pos('FISHOK', string(resp)) > 0 then
-      FStatusBar.SimpleText := T('已放鱼：', 'Fish added: ') + FcbFishSpecies.Items[sp]
+      FStatusBar.SimpleText := T('已放鱼：', 'Fish added: ') + FcbFishSpecies.Items[sp];
+      RefreshFishList;
     else
       FStatusBar.SimpleText := T('放鱼失败（鱼缸已满？）', 'Add fish failed (tank full?)');
   end

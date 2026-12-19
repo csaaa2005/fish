@@ -183,6 +183,25 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (s_writer != NULL) {
                             s_writer(r, strlen(r));
                         }
+                    } else if (s_need == 8 && memcmp(s_payload, "FISHLIST", 8) == 0) {
+                        /* 列出鱼：FISHL\n<slot> <sp> <size> <colour>\n...#END */
+                        char *lbuf = (char *)s_payload;   /* 复用 payload 缓冲（128 KB） */
+                        if (s_writer != NULL) {
+                            fish_legacy_format_list(lbuf, 1024);
+                            s_writer(lbuf, strlen(lbuf));
+                        }
+                    } else if (s_need > 8 && memcmp(s_payload, "FISHDEL ", 8) == 0) {
+                        int slot = -1;
+                        char tbuf[16];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n);
+                        tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "FISHDEL %d", &slot) == 1) &&
+                                  fish_legacy_remove((uint8_t)slot);
+                        const char *r = ok ? "FISHDELOK\n#END\n" : "FISHDELERR\n#END\n";
+                        if (s_writer != NULL) {
+                            s_writer(r, strlen(r));
+                        }
                     } else if (s_need > 5 && memcmp(s_payload, "FISH ", 5) == 0) {
                         /* 加鱼：payload = "FISH <species> <size> <colour>" */
                         char tbuf[48];

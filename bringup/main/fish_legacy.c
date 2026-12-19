@@ -459,6 +459,53 @@ uint8_t fish_legacy_speed(void)
     return s_speed_level;
 }
 
+bool fish_legacy_get(uint8_t slot, uint8_t *species, uint8_t *size, uint8_t *colour)
+{
+    if (slot >= LEGACY_MAX || !s_fish[slot].used) {
+        return false;
+    }
+    if (species) *species = s_fish[slot].species;
+    if (size) {
+        uint8_t s = (uint8_t)(s_fish[slot].growth / (LEGACY_ADULT / 4));
+        if (s > 4) s = 4;
+        *size = s;
+    }
+    if (colour) *colour = s_fish[slot].variant;
+    return true;
+}
+
+bool fish_legacy_remove(uint8_t slot)
+{
+    if (slot >= LEGACY_MAX || !s_fish[slot].used) {
+        return false;
+    }
+    s_fish[slot].used = 0;
+    save_roster();
+    printf("fish: removed slot %u\n", (unsigned)slot);
+    return true;
+}
+
+int fish_legacy_format_list(char *buf, size_t len)
+{
+    if (buf == NULL || len < 16) {
+        return 0;
+    }
+    size_t n = 0;
+    n += (size_t)snprintf(buf + n, len - n, "FISHL\n");
+    for (int i = 0; i < LEGACY_MAX && n < len - 1; i++) {
+        if (!s_fish[i].used) {
+            continue;
+        }
+        uint8_t sp = 0, sz = 0, co = 0;
+        fish_legacy_get((uint8_t)i, &sp, &sz, &co);
+        n += (size_t)snprintf(buf + n, len - n, "%d %u %u %u\n", i, sp, sz, co);
+    }
+    if (n < len - 1) {
+        n += (size_t)snprintf(buf + n, len - n, "#END\n");
+    }
+    buf[len - 1] = '\0';
+    return (int)n;
+}
 bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour)
 {
     if (species >= 28) {

@@ -120,6 +120,16 @@ static void tcp_feed(const uint8_t *data, size_t len)
             if (s_got >= s_need) {
                 if (s_type == VPROTO_TYPE_JPEG) {
                     video_show_jpeg(s_payload, s_need, s_w, s_h);
+                } else if (s_type == VPROTO_TYPE_CFG && s_need > 8 &&
+                           memcmp(s_payload, "FISHDEL ", 8) == 0) {
+                    int slot = -1;
+                    char tbuf[16];
+                    size_t n2 = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                    memcpy(tbuf, s_payload, n2);
+                    tbuf[n2] = '\0';
+                    if (sscanf(tbuf, "FISHDEL %d", &slot) == 1) {
+                        fish_legacy_remove((uint8_t)slot);
+                    }
                 } else if (s_type == VPROTO_TYPE_CFG && s_need > 6 &&
                            memcmp(s_payload, "SPEED ", 6) == 0) {
                     int lv = -1;

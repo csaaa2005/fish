@@ -10,6 +10,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -24,6 +25,12 @@ bool fish_legacy_add(uint8_t species, uint8_t size, uint8_t colour);
 void fish_legacy_clear(void);
 
 uint8_t fish_legacy_count(void);
+
+/* 读/删某条鱼（slot 0..7，对应 NVS 里的槽位） */
+bool fish_legacy_get(uint8_t slot, uint8_t *species, uint8_t *size, uint8_t *colour);
+bool fish_legacy_remove(uint8_t slot);
+/* 生成列表文本：FISHL\\n<slot> <species> <size> <colour>\\n...#END\\n，返回长度 */
+int fish_legacy_format_list(char *buf, size_t len);
 
 /* 全局游动速度档位 0..4（很慢..很快），存 NVS */
 bool fish_legacy_set_speed(uint8_t level);
