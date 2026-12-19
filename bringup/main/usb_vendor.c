@@ -167,8 +167,28 @@ static void vendor_write_bytes(const void *data, size_t len)
     if (!tud_mounted()) {
         return;
     }
-    tud_vendor_write(data, (uint32_t)len);
-    tud_vendor_write_flush();
+    /* TX FIFO 只有 CONFIG_TINYUSB_VENDOR_TX_BUFSIZE（1024）字节：
+     * tud_vendor_write 一次写不下的部分会丢，必须分多次写并 flush。
+     * （GETSPR 的手绘鱼十六进制数据 ~2.3 KB，之前只发出去 1 KB → PC 等 #END 卡死） */
+    const uint8_t *p = (const uint8_t *)data;
+    size_t left = len;
+    int guard = 0;
+    while (left > 0) {
+        uint32_t n = tud_vendor_write(p, (uint32_t)left);
+        if (n > 0) {
+            p += n;
+            left -= n;
+            guard = 0;
+        }
+        tud_vendor_write_flush();
+        if (n == 0) {
+            vTaskDelay(1);
+            if (++guard > 3000) {
+                printf("usb: vendor_write timeout (%u left)\n", (unsigned)left);
+                break;
+            }
+        }
+    }
 }
 
 static void usb_vendor_task(void *arg)
