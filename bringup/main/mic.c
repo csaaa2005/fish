@@ -69,7 +69,7 @@ static void mic_task(void *arg)
 {
     (void)arg;
     int16_t buf[MIC_BLOCK];
-    float floor_rms = 400.0f;
+    float floor_rms = 50.0f;
     uint32_t last_loud_ms = 0;
     uint32_t last_log_ms = 0;
     uint32_t last_trigger_ms = 0;
@@ -82,12 +82,19 @@ static void mic_task(void *arg)
             continue;
         }
         const int n = (int)(got / 2);
-        float sum = 0.0f;
+        /* PDM→PCM 输出带直流偏置：先减去本块均值（DC 去除）再算 RMS，
+         * 否则安静的 RMS 会是一个恒定大值（日志里 rms≈1350 就是直流）。 */
+        int32_t sum = 0;
         for (int i = 0; i < n; i++) {
-            const float v = (float)buf[i];
-            sum += v * v;
+            sum += buf[i];
         }
-        const float rms = sqrtf(sum / (float)n);
+        const float mean = (float)sum / (float)n;
+        float acc = 0.0f;
+        for (int i = 0; i < n; i++) {
+            const float v = (float)buf[i] - mean;
+            acc += v * v;
+        }
+        const float rms = sqrtf(acc / (float)n);
         const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
 
         /* 噪声底：安静时慢慢跟上，变大时几乎不跟 */
@@ -106,7 +113,7 @@ static void mic_task(void *arg)
             }
             fish_legacy_startle();
             printf("mic: sound rms=%.0f floor=%.0f -> startle\n", rms, floor_rms);
-        } else if (s_enabled && rms >= floor_rms * 2.2f) {
+        } else if (s_enabled && rms >= s_thresh * 0.30f) {
             last_loud_ms = now;   /* 一般声音算活动，不睡 */
             if (fish_legacy_sleeping()) {
                 fish_legacy_set_sleep(false);
@@ -122,8 +129,8 @@ static void mic_task(void *arg)
 
         if (now - last_log_ms >= 2000) {
             last_log_ms = now;
-            printf("mic: rms=%u floor=%u th=%u sleeping=%d en=%d\n",
-                   (unsigned)rms, (unsigned)floor_rms, (unsigned)trigger,
+            printf("mic: rms=%u mean=%d floor=%u th=%u sleeping=%d en=%d\n",
+                   (unsigned)rms, (int)mean, (unsigned)floor_rms, (unsigned)trigger,
                    fish_legacy_sleeping() ? 1 : 0, s_enabled ? 1 : 0);
         }
     }
