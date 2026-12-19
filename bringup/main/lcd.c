@@ -30,8 +30,6 @@ static SemaphoreHandle_t buf_free = NULL;     /* 可填写的缓冲数量（初�
 static SemaphoreHandle_t fill_lock = NULL;    /* 保护 get_buffer→flush 的配对（多生产者） */
 static QueueHandle_t ready_q = NULL;          /* 填好、待发送的缓冲编号 */
 
-static void lcd_set_window(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
-
 /* 后台发送任务：把 ready_q 里的缓冲用 DMA 发到屏上 */
 static void lcd_send_task(void *arg)
 {
@@ -42,11 +40,6 @@ static void lcd_send_task(void *arg)
         if (xQueueReceive(ready_q, &idx, portMAX_DELAY) != pdTRUE) {
             continue;
         }
-
-        /* 每帧重设窗口：把 GRAM 地址指针复位到 (0,0)。
-         * MADCTL 旋转后只靠自动回绕会越写越偏（只刷新大半屏），必须每帧重设。 */
-        lcd_set_window(0, 0, LCD_W - 1, LCD_H - 1);
-        gpio_set_level(LCD_DC, 1);   /* 0x2C 之后 DC 回到数据模式 */
 
         uint8_t *p = (uint8_t *)frame[idx];
         size_t left = (size_t)LCD_W * LCD_H * 2;
@@ -221,14 +214,7 @@ bool lcd_init(void)
     lcd_cmd(0x11); lcd_data1(0x00);   /* sleep out */
     vTaskDelay(pdMS_TO_TICKS(120));
 
-    /*
-     * MADCTL：0x00 = 正常；0x80 = MY（上下翻转）= 旋转 180° + 左右镜像；
-     *          0x40 = MX（左右翻转）= 旋转 180° + 上下镜像；
-     *          0xC0 = 纯旋转 180°
-     * 当前要求：旋转 180° 再镜像（左右镜像）→ 上下翻转 → MY = 0x80
-     */
-#define LCD_MADCTL_VALUE 0x80
-    lcd_cmd(0x36); lcd_data1(LCD_MADCTL_VALUE);
+    lcd_cmd(0x36); lcd_data1(0x00);   /* MADCTL 扫描方向：00 */
     lcd_cmd(0x3A); lcd_data1(0x05);   /* RGB565 16bit */
 
     lcd_cmd(0xB2);
