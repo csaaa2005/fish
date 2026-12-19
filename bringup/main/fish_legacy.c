@@ -89,6 +89,7 @@ static uint8_t s_speed_level = 2;
 static const float s_speed_mult[5] = { 0.35f, 0.6f, 1.0f, 1.5f, 2.2f };
 
 static void save_roster(void);   /* 在 update_fish 里吃食后保存 */
+static void draw_custom_fish(uint16_t *fb, const legacy_fish_t *f);   /* 手绘鱼绘制（定义在后面） */
 
 /* ---------------- 小工具 ---------------- */
 
