@@ -132,8 +132,10 @@ begin
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
-  lbl.Left := 100;
+  lbl.Left := 12;
   lbl.Top := 262;
+  lbl.Width := 590;
+  lbl.AutoSize := False;
   lbl.Caption := '每行一个：关键词=动作（feed 喂鱼 / startle 受惊 / sleep 睡觉 / wake 醒来）';
 
   FChkEn := TCheckBox.Create(Self);
@@ -146,9 +148,11 @@ begin
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
-  lbl.Left := 100;
-  lbl.Top := 318;
-  lbl.Width := 500;
+  lbl.Left := 12;
+  lbl.Top := 316;
+  lbl.Width := 590;
+  lbl.Height := 54;
+  lbl.AutoSize := False;
   lbl.WordWrap := True;
   lbl.Caption := '说明：OpenAI 兼容 = URL 填完整转录接口、Key 填 Bearer 密钥、模型如 whisper-1；百度 = Key 填 API Key、Secret 填 Secret Key（模型/语言不用填）。';
   FBtnOk := TButton.Create(Self);
