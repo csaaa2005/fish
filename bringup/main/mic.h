@@ -27,6 +27,12 @@ bool mic_enabled(void);
 void mic_set_threshold(float th);
 float mic_threshold(void);
 
+/* 灵敏度 0..100（50 默认），存 NVS：音乐触发 / 语音识别(ASR 录音触发) */
+void mic_set_music_sens(int v);
+int mic_get_music_sens(void);
+void mic_set_voice_sens(int v);
+int mic_get_voice_sens(void);
+
 /* 是否判定为“音乐”（持续有声），用于主画面叠加频谱 */
 bool mic_music_active(void);
 

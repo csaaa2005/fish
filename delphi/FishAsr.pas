@@ -1,10 +1,10 @@
-﻿unit FishAsr;
+unit FishAsr;
 
 interface
 
 uses
   Winapi.Windows, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls,
-  Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls;
+  Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls;
 
 type
   TFishAsrForm = class(TForm)
@@ -17,17 +17,28 @@ type
     FEdLang: TEdit;
     FMemo: TMemo;
     FChkEn: TCheckBox;
+    FTrkMus: TTrackBar;
+    FTrkVoice: TTrackBar;
+    FLblMusVal: TLabel;
+    FLblVoiceVal: TLabel;
     FBtnOk: TButton;
     FBtnCancel: TButton;
     procedure DoOk(Sender: TObject);
     procedure DoProvChange(Sender: TObject);
+    procedure DoMusChange(Sender: TObject);
+    procedure DoVoiceChange(Sender: TObject);
   public
     constructor Create(AOwner: TComponent); override;
     procedure LoadFromConfig(const Cfg: string);
+    procedure LoadSens(Mus, Voice: Integer);
     function CmdList: string;
     function CfgString: string;
     function GetEnabled: Boolean;
+    function GetMusSens: Integer;
+    function GetVoiceSens: Integer;
     property Enabled: Boolean read GetEnabled;
+    property MusSens: Integer read GetMusSens;
+    property VoiceSens: Integer read GetVoiceSens;
   end;
 
 implementation
@@ -41,7 +52,7 @@ begin
   BorderStyle := bsDialog;
   Position := poScreenCenter;
   ClientWidth := 620;
-  ClientHeight := 430;
+  ClientHeight := 500;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
@@ -151,17 +162,64 @@ begin
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
   lbl.Left := 12;
-  lbl.Top := 316;
+  lbl.Top := 324;
+  lbl.Caption := '音乐触发灵敏度';
+
+  FTrkMus := TTrackBar.Create(Self);
+  FTrkMus.Parent := Self;
+  FTrkMus.Left := 130;
+  FTrkMus.Top := 318;
+  FTrkMus.Width := 300;
+  FTrkMus.Min := 0;
+  FTrkMus.Max := 100;
+  FTrkMus.Position := 50;
+  FTrkMus.TickFrequency := 10;
+
+  FLblMusVal := TLabel.Create(Self);
+  FLblMusVal.Parent := Self;
+  FLblMusVal.Left := 444;
+  FLblMusVal.Top := 324;
+  FLblMusVal.Caption := '50';
+  FTrkMus.OnChange := DoMusChange;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := Self;
+  lbl.Left := 12;
+  lbl.Top := 358;
+  lbl.Caption := '语音识别灵敏度';
+
+  FTrkVoice := TTrackBar.Create(Self);
+  FTrkVoice.Parent := Self;
+  FTrkVoice.Left := 130;
+  FTrkVoice.Top := 352;
+  FTrkVoice.Width := 300;
+  FTrkVoice.Min := 0;
+  FTrkVoice.Max := 100;
+  FTrkVoice.Position := 50;
+  FTrkVoice.TickFrequency := 10;
+
+  FLblVoiceVal := TLabel.Create(Self);
+  FLblVoiceVal.Parent := Self;
+  FLblVoiceVal.Left := 444;
+  FLblVoiceVal.Top := 358;
+  FLblVoiceVal.Caption := '50';
+  FTrkVoice.OnChange := DoVoiceChange;
+
+  lbl := TLabel.Create(Self);
+  lbl.Parent := Self;
+  lbl.Left := 12;
+  lbl.Top := 392;
   lbl.Width := 590;
   lbl.Height := 54;
   lbl.AutoSize := False;
   lbl.WordWrap := True;
-  lbl.Caption := '说明：OpenAI 兼容 = URL 填完整转录接口、Key 填 Bearer 密钥、模型如 whisper-1；百度 = Key 填 API Key、Secret 填 Secret Key（模型/语言不用填）。';
+  lbl.Caption := '说明：OpenAI 兼容 = URL 填完整转录接口、Key 填 Bearer 密钥、模型如 whisper-1；百度 = Key 填 API Key、Secret 填 Secret Key（模型/语言不用填）。滑块：越大越灵敏（0~100）。';
+
   FBtnOk := TButton.Create(Self);
   FBtnOk.Parent := Self;
   FBtnOk.Caption := '应用并发送';
   FBtnOk.Left := 100;
-  FBtnOk.Top := 388;
+  FBtnOk.Top := 458;
   FBtnOk.Width := 100;
   FBtnOk.OnClick := DoOk;
 
@@ -169,9 +227,41 @@ begin
   FBtnCancel.Parent := Self;
   FBtnCancel.Caption := '取消';
   FBtnCancel.Left := 210;
-  FBtnCancel.Top := 388;
+  FBtnCancel.Top := 458;
   FBtnCancel.Width := 80;
   FBtnCancel.ModalResult := mrCancel;
+end;
+
+procedure TFishAsrForm.DoMusChange(Sender: TObject);
+begin
+  if FLblMusVal <> nil then
+    FLblMusVal.Caption := IntToStr(FTrkMus.Position);
+end;
+
+procedure TFishAsrForm.DoVoiceChange(Sender: TObject);
+begin
+  if FLblVoiceVal <> nil then
+    FLblVoiceVal.Caption := IntToStr(FTrkVoice.Position);
+end;
+
+procedure TFishAsrForm.LoadSens(Mus, Voice: Integer);
+begin
+  if Mus < 0 then Mus := 0;
+  if Mus > 100 then Mus := 100;
+  if Voice < 0 then Voice := 0;
+  if Voice > 100 then Voice := 100;
+  FTrkMus.Position := Mus;
+  FTrkVoice.Position := Voice;
+end;
+
+function TFishAsrForm.GetMusSens: Integer;
+begin
+  Result := FTrkMus.Position;
+end;
+
+function TFishAsrForm.GetVoiceSens: Integer;
+begin
+  Result := FTrkVoice.Position;
 end;
 
 

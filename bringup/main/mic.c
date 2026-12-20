@@ -26,6 +26,8 @@
 #include "esp_err.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 
 #include "mic.h"
 #include "fish_legacy.h"
@@ -60,6 +62,67 @@ static volatile bool s_enabled = true;
 static volatile float s_thresh = MIC_THRESH_DEF;
 static volatile bool s_music = false;
 static volatile uint8_t s_bars[MIC_BANDS];
+
+/* 灵敏度 0..100（50 默认）—— PC 可调，存 NVS */
+static volatile int s_mus_sens = 50;
+static volatile int s_asr_sens = 50;
+
+static void sens_save(const char *key, int v)
+{
+    nvs_handle_t h;
+    if (nvs_open("fishtank", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, key, (uint8_t)v);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void sens_load(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("fishtank", NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    uint8_t u = 0;
+    size_t len = sizeof(u);
+    if (nvs_get_u8(h, "mus_sens", &u) == ESP_OK && u <= 100) {
+        s_mus_sens = u;
+    }
+    len = sizeof(u);
+    if (nvs_get_u8(h, "asr_sens", &u) == ESP_OK && u <= 100) {
+        s_asr_sens = u;
+    }
+    nvs_close(h);
+    printf("mic: sens mus=%d asr=%d\n", s_mus_sens, s_asr_sens);
+}
+
+void mic_set_music_sens(int v)
+{
+    if (v < 0) v = 0;
+    if (v > 100) v = 100;
+    s_mus_sens = v;
+    sens_save("mus_sens", v);
+    printf("mic: music sens=%d\n", v);
+}
+
+int mic_get_music_sens(void)
+{
+    return s_mus_sens;
+}
+
+void mic_set_voice_sens(int v)
+{
+    if (v < 0) v = 0;
+    if (v > 100) v = 100;
+    s_asr_sens = v;
+    sens_save("asr_sens", v);
+    printf("mic: voice sens=%d\n", v);
+}
+
+int mic_get_voice_sens(void)
+{
+    return s_asr_sens;
+}
 
 static float s_fft_re[MIC_FFT_N];
 static float s_fft_im[MIC_FFT_N];
@@ -260,7 +323,12 @@ static void mic_task(void *arg)
         const float trigger = s_thresh > floor_rms * 3.0f ? s_thresh : floor_rms * 3.0f;
 
         /* 持续有声 → 音乐 */
-        const bool active = (maxdb >= MUS_ACTIVE_MIN_DB) || (rms >= 0.08f * s_thresh);
+        const float mus_db = 86.0f - 0.20f * (float)s_mus_sens;      /* 灵敏度 0→86dB，50→76dB，100→66dB */
+        float mus_frac = 0.15f - 0.0014f * (float)s_mus_sens;
+        if (mus_frac < 0.01f) {
+            mus_frac = 0.01f;
+        }
+        const bool active = (maxdb >= mus_db) || (rms >= mus_frac * s_thresh);
         if (active) {
             sustain_ms += 32;
             gap_ms = 0;
@@ -304,7 +372,11 @@ static void mic_task(void *arg)
 
         /* 联网语音识别：录下说话（0.5 s 静音结束，最长 2.5 s）→ 提交到 asr 任务 */
         if (asr_on && s_rec_buf != NULL) {
-            const bool voice_act = (rms >= s_thresh * 0.20f) && (rms >= floor_rms * 3.0f) && !s_music;
+            float voice_frac = 0.45f - 0.005f * (float)s_asr_sens;   /* 0→0.45，50→0.20，100→0.01 */
+            if (voice_frac < 0.01f) {
+                voice_frac = 0.01f;
+            }
+            const bool voice_act = (rms >= s_thresh * voice_frac) && (rms >= floor_rms * 3.0f) && !s_music;
             if (!rec_active && voice_act) {
                 rec_active = true;
                 rec_n = 0;
@@ -386,6 +458,7 @@ bool mic_start(void)
         s_rx = NULL;
         return false;
     }
+    sens_load();
     if (s_rec_buf == NULL) {
         s_rec_buf = (int16_t *)heap_caps_malloc(MIC_REC_MAX_SAMPLES * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (s_rec_buf == NULL) {

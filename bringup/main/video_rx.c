@@ -227,6 +227,29 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (ok) mic_set_threshold(th);
                         const char *r = ok ? "MICTHOK\n#END\n" : "MICTHERR\n#END\n";
                         if (s_writer != NULL) s_writer(r, strlen(r));
+                    } else if (s_need == 7 && memcmp(s_payload, "SENSGET", 7) == 0) {
+                        char *obuf = (char *)s_payload;
+                        int n = snprintf(obuf, 64, "SENS %d %d\n#END\n",
+                                         mic_get_music_sens(), mic_get_voice_sens());
+                        if (s_writer != NULL) s_writer(obuf, (size_t)n);
+                    } else if (s_need > 8 && memcmp(s_payload, "MUSSENS ", 8) == 0) {
+                        int v = -1;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "MUSSENS %d", &v) == 1) && v >= 0 && v <= 100;
+                        if (ok) mic_set_music_sens(v);
+                        const char *r = ok ? "MUSSENSOK\n#END\n" : "MUSSENSERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
+                    } else if (s_need > 8 && memcmp(s_payload, "ASRSENS ", 8) == 0) {
+                        int v = -1;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "ASRSENS %d", &v) == 1) && v >= 0 && v <= 100;
+                        if (ok) mic_set_voice_sens(v);
+                        const char *r = ok ? "ASRSENSOK\n#END\n" : "ASRSENSERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
                     } else if (s_need > 5 && memcmp(s_payload, "FORM ", 5) == 0) {
                         int fm = -1;
                         char tbuf[12];

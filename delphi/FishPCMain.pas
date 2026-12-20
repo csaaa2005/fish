@@ -1,4 +1,4 @@
-﻿unit FishPCMain;
+unit FishPCMain;
 
 interface
 
@@ -1609,10 +1609,10 @@ end;
 procedure TFormMain.BtnAsrClick(Sender: TObject);
 var
   resp: RawByteString;
-  raw, cfg: string;
+  raw, cfg, s: string;
   f: TFishAsrForm;
   payload: RawByteString;
-  e: Integer;
+  e, sp, musSens, voiceSens: Integer;
 begin
   cfg := '';
   if SendCfgAndRead('ASRGET', True, resp) then
@@ -1627,10 +1627,31 @@ begin
         cfg := Trim(Copy(raw, 5, Length(raw) - 4));
     end;
   end;
+  musSens := 50;
+  voiceSens := 50;
+  if SendCfgAndRead('SENSGET', True, resp) then
+  begin
+    raw := UTF8ToString(resp);
+    if Copy(raw, 1, 5) = 'SENS ' then
+    begin
+      e := Pos(#10, raw);
+      if e > 6 then
+        s := Trim(Copy(raw, 6, e - 6))
+      else
+        s := Trim(Copy(raw, 6, Length(raw) - 5));
+      sp := Pos(' ', s);
+      if sp > 0 then
+      begin
+        musSens := StrToIntDef(Copy(s, 1, sp - 1), 50);
+        voiceSens := StrToIntDef(Copy(s, sp + 1, Length(s) - sp), 50);
+      end;
+    end;
+  end;
   f := TFishAsrForm.Create(Self);
   try
     if cfg <> '' then
       f.LoadFromConfig(cfg);
+    f.LoadSens(musSens, voiceSens);
     if f.ShowModal = mrOk then
     begin
       payload := 'ASRCFG ';
@@ -1638,7 +1659,9 @@ begin
       if SendCfgAndRead(payload, True, resp) and (Pos('ASRCFGOK', string(resp)) > 0) then
       begin
         SendCfgAndRead('ASREN ' + IntToStr(Ord(f.Enabled)), True, resp);
-        FStatusBar.SimpleText := T('语音识别配置已发送', 'ASR config sent');
+        SendCfgAndRead('MUSSENS ' + IntToStr(f.MusSens), True, resp);
+        SendCfgAndRead('ASRSENS ' + IntToStr(f.VoiceSens), True, resp);
+        FStatusBar.SimpleText := T('语音识别/灵敏度配置已发送', 'ASR/sensitivity config sent');
       end
       else
         FStatusBar.SimpleText := T('语音识别配置发送失败', 'ASR config failed');
