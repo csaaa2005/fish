@@ -256,7 +256,7 @@ static float spectrum_update(const int16_t *pcm, int n, float mean)
             p += s_fft_re[k] * s_fft_re[k] + s_fft_im[k] * s_fft_im[k];
         }
         const float db = 10.0f * log10f(p + 1.0f);
-        int bar = (int)((db - 65.0f) * 15.0f / 30.0f + 0.5f);
+        int bar = (int)((db - 62.0f) * 15.0f / 30.0f + 0.5f);
         if (bar < 0) {
             bar = 0;
         }

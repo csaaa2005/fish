@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define MIC_BAND_COUNT 16
+#define MIC_BAND_COUNT 40
 
 /* 启动 PDM 麦克风 + 声音分析任务（失败返回 false，不影响其它功能） */
 bool mic_start(void);
