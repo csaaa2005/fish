@@ -587,6 +587,12 @@ static void asr_task(void *arg)
         }
         printf("asr: upload %d samples prov=%d url=%s\n", job.n, s_prov, s_url);
         char *text = (s_prov == 1) ? asr_baidu(job.pcm, job.n) : asr_openai(job.pcm, job.n);
+        if (text == NULL) {
+            /* 偶发连接超时（esp_tls connect timeout）→ 稍等重试一次 */
+            printf("asr: retry\n");
+            vTaskDelay(pdMS_TO_TICKS(500));
+            text = (s_prov == 1) ? asr_baidu(job.pcm, job.n) : asr_openai(job.pcm, job.n);
+        }
         free(job.pcm);
         if (text == NULL) {
             continue;
