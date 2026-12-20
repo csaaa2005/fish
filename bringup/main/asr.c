@@ -245,10 +245,10 @@ static void time_ensure(void)
     }
     if (!s_time_tried) {
         s_time_tried = true;
-        esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+        esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("ntp.aliyun.com");
         esp_netif_sntp_init(&cfg);
     }
-    for (int i = 0; i < 60; i++) {
+    for (int i = 0; i < 100; i++) {
         if (time(NULL) > 1700000000) {
             break;
         }
@@ -411,12 +411,14 @@ static char *asr_baidu(const int16_t *pcm, int n)
                 cJSON_Delete(root);
             }
         } else {
-            printf("asr: baidu token status=%d\n", st);
+            printf("asr: baidu token status=%d resp=%.160s\n", st, resp);
         }
         if (token[0] == '\0') {
+            printf("asr: baidu token missing resp=%.200s\n", resp);
             free(resp);
             return NULL;
         }
+        printf("asr: baidu token ok\n");
     }
 
     const int pcm_bytes = n * 2;
