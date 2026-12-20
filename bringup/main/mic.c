@@ -304,11 +304,12 @@ static void mic_task(void *arg)
 
         /* 联网语音识别：录下说话（0.5 s 静音结束，最长 2.5 s）→ 提交到 asr 任务 */
         if (asr_on && s_rec_buf != NULL) {
-            const bool voice_act = (rms >= s_thresh * 0.30f) && !s_music;
-            if (!rec_active && voice_act && crest < IMPULSE_CREST) {
+            const bool voice_act = (rms >= s_thresh * 0.20f) && (rms >= floor_rms * 3.0f) && !s_music;
+            if (!rec_active && voice_act) {
                 rec_active = true;
                 rec_n = 0;
                 rec_silence_ms = 0;
+                printf("mic: rec start rms=%.0f crest=%.1f\n", rms, crest);
             }
             if (rec_active) {
                 for (int i = 0; i < n && rec_n < MIC_REC_MAX_SAMPLES; i++) {
