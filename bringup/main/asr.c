@@ -543,7 +543,18 @@ static bool match_kw(const char *text, const char *kw)
         }
         if (found == NULL) {
             /* 顺序不通 → 再看“关键词每个字符都出现在文本里（顺序任意）”
-             * 例：keyword=喂鱼 → “把鱼喂了”“喂一下鱼”“把鱼喂一下”都算命中 */
+             * 例：keyword=喂鱼 → “把鱼喂了”“喂一下鱼”“把鱼喂一下”都算命中
+             * 只对中文（含非 ASCII 字节）的关键词做，英文词按精确匹配（否则 "feed" 会误中 "defined"） */
+            bool has_cjk = false;
+            for (const unsigned char *q = (const unsigned char *)kw; *q != '\0'; q++) {
+                if (*q >= 0x80) {
+                    has_cjk = true;
+                    break;
+                }
+            }
+            if (!has_cjk) {
+                return false;
+            }
             for (const char *q = kw; *q != '\0'; ) {
                 const int ql = utf8_len(q);
                 bool hit = false;
