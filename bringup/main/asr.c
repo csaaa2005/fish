@@ -222,6 +222,7 @@ bool asr_set_config(const char *cfg)
     asr_save();
     printf("asr: cfg prov=%d url=%s model=%s lang=%s cmds=%s\n",
            s_prov, s_url, s_model, s_lang, f[6]);
+    print_hex_line("cmd_hex", f[6], 96);
     return true;
 }
 
@@ -508,6 +509,56 @@ static char *asr_baidu(const int16_t *pcm, int n)
     return out;
 }
 
+static int utf8_len(const char *s)
+{
+    const unsigned char c = (unsigned char)*s;
+    if (c < 0x80) return 1;
+    if ((c & 0xE0) == 0xC0) return 2;
+    if ((c & 0xF0) == 0xE0) return 3;
+    if ((c & 0xF8) == 0xF0) return 4;
+    return 1;
+}
+
+/* 宽松匹配：先严格包含；再按 UTF-8 字符按顺序出现即可（允许中间有空格/标点） */
+static bool match_kw(const char *text, const char *kw)
+{
+    if (strstr(text, kw) != NULL) {
+        return true;
+    }
+    const char *t = text;
+    const char *k = kw;
+    while (*k != '\0') {
+        const int kl = utf8_len(k);
+        const char *found = NULL;
+        const char *s = t;
+        while (*s != '\0') {
+            const int sl = utf8_len(s);
+            if (sl == kl && memcmp(s, k, (size_t)kl) == 0) {
+                found = s + sl;
+                break;
+            }
+            s += sl;
+        }
+        if (found == NULL) {
+            return false;
+        }
+        t = found;
+        k += kl;
+    }
+    return true;
+}
+
+static void print_hex_line(const char *tag, const char *s, int max)
+{
+    printf("asr: %s=", tag);
+    int n = 0;
+    if (s != NULL) {
+        for (const unsigned char *q = (const unsigned char *)s; *q != '\0' && n < max; q++, n++) {
+            printf("%02x", (unsigned)*q);
+        }
+    }
+    printf("\n");
+}
 /* ---------------- 任务 ---------------- */
 
 static void asr_task(void *arg)
@@ -539,8 +590,9 @@ static void asr_task(void *arg)
             continue;
         }
         printf("asr: '%s'\n", text);
+        print_hex_line("text_hex", text, 64);
         for (int i = 0; i < s_cmd_n; i++) {
-            if (s_cmds[i].kw[0] != '\0' && strstr(text, s_cmds[i].kw) != NULL) {
+            if (s_cmds[i].kw[0] != '\0' && match_kw(text, s_cmds[i].kw)) {
                 static const char *an[] = { "feed", "startle", "sleep", "wake" };
                 printf("asr: match '%s' -> %s\n", s_cmds[i].kw,
                        an[s_cmds[i].act <= 3 ? s_cmds[i].act : 0]);
