@@ -260,7 +260,7 @@ bool usb_vendor_start(void)
         return false;
     }
 
-    if (xTaskCreate(usb_vendor_task, "usb_vendor", 4096, NULL, 4, NULL) != pdPASS) {
+    if (xTaskCreate(usb_vendor_task, "usb_vendor", 8192, NULL, 4, NULL) != pdPASS) {
         bootlog_printf("vendor task create failed\n");
         printf("!! usb_vendor task create failed\n");
         return false;

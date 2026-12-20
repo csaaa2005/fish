@@ -198,7 +198,7 @@ bool asr_set_config(const char *cfg)
     if (cfg == NULL) {
         return false;
     }
-    char tmp[1024];
+    static char tmp[1024];   /* 大缓冲放静态区，别占 USB 任务栈 */
     snprintf(tmp, sizeof(tmp), "%s", cfg);
     char *f[7] = { NULL };
     int k = 0;

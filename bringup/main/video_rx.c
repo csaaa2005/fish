@@ -192,10 +192,12 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         int n = snprintf(obuf, 1024, "ASR %s\n#END\n", cfg);
                         if (s_writer != NULL) s_writer(obuf, (size_t)n);
                     } else if (s_need > 7 && memcmp(s_payload, "ASRCFG ", 7) == 0) {
-                        char tbuf[700];
-                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
-                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
-                        bool ok = s_need > 7 && asr_set_config(tbuf + 7);
+                        /* 直接用 payload 缓冲（128 KB）；避免在 USB 任务栈上放 700 字节临时缓冲 */
+                        bool ok = false;
+                        if (s_need < VIDEO_MAX_PAYLOAD) {
+                            s_payload[s_need] = '\0';
+                            ok = asr_set_config((const char *)s_payload + 7);
+                        }
                         const char *r = ok ? "ASRCFGOK\n#END\n" : "ASRCFGERR\n#END\n";
                         if (s_writer != NULL) s_writer(r, strlen(r));
                     } else if (s_need > 6 && memcmp(s_payload, "ASREN ", 6) == 0) {
