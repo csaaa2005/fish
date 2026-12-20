@@ -292,7 +292,7 @@ static int http_do(bool post, const char *url, const char **hdrs, int nhdr,
     esp_http_client_config_t cfg = {
         .url = url,
         .method = post ? HTTP_METHOD_POST : HTTP_METHOD_GET,
-        .timeout_ms = 20000,
+        .timeout_ms = 30000,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .buffer_size = 2048,
         .buffer_size_tx = 2048,
@@ -613,11 +613,13 @@ static void asr_task(void *arg)
             continue;
         }
         printf("asr: upload %d samples prov=%d url=%s\n", job.n, s_prov, s_url);
-        char *text = (s_prov == 1) ? asr_baidu(job.pcm, job.n) : asr_openai(job.pcm, job.n);
-        if (text == NULL) {
-            /* 偶发连接超时（esp_tls connect timeout）→ 稍等重试一次 */
-            printf("asr: retry\n");
-            vTaskDelay(pdMS_TO_TICKS(500));
+        /* 网络不稳定：最多试 3 次，间隔 0.8s / 1.6s */
+        char *text = NULL;
+        for (int attempt = 0; attempt < 3 && text == NULL; attempt++) {
+            if (attempt > 0) {
+                printf("asr: retry %d\n", attempt);
+                vTaskDelay(pdMS_TO_TICKS(attempt == 1 ? 800 : 1600));
+            }
             text = (s_prov == 1) ? asr_baidu(job.pcm, job.n) : asr_openai(job.pcm, job.n);
         }
         free(job.pcm);
@@ -656,6 +658,11 @@ void asr_submit(const int16_t *pcm, int n)
     }
     memcpy(copy, pcm, (size_t)n * 2);
     asr_job_t job = { copy, n };
+    /* 只保留最新一段话：把还没处理/重试中的旧任务丢掉 */
+    asr_job_t stale;
+    while (xQueueReceive(s_q, &stale, 0) == pdTRUE) {
+        free(stale.pcm);
+    }
     if (xQueueSend(s_q, &job, 0) != pdTRUE) {
         free(copy);
     }
