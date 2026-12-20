@@ -45,10 +45,10 @@
 #define MIC_BANDS         MIC_BAND_COUNT
 
 /* 音乐判定 */
-#define MUS_ACTIVE_MIN_DB   85.0f      /* 频带 dB 低于这个视为无声（实测安静 70~78，说话/音乐 85~100） */
+#define MUS_ACTIVE_MIN_DB   76.0f      /* 频带 dB 低于这个视为无声（安静 47~69，音乐/说话 76~100） */
 #define MUS_SUSTAIN_MS      1500       /* 持续有声多久判为音乐 */
-#define MUS_GAP_MS          150        /* 中间停顿超过这个算中断 */
-#define MUS_HOLD_MS         450        /* 音乐结束后保持多久 */
+#define MUS_GAP_MS          300        /* 中间停顿超过这个算中断 */
+#define MUS_HOLD_MS         800        /* 音乐结束后保持多久 */
 
 /* 拍手/敲击判定 */
 #define IMPULSE_CREST       7.0f       /* 峰值/RMS 超过此值算脉冲 */
@@ -193,7 +193,7 @@ static float spectrum_update(const int16_t *pcm, int n, float mean)
             p += s_fft_re[k] * s_fft_re[k] + s_fft_im[k] * s_fft_im[k];
         }
         const float db = 10.0f * log10f(p + 1.0f);
-        int bar = (int)((db - 70.0f) * 15.0f / 30.0f + 0.5f);
+        int bar = (int)((db - 65.0f) * 15.0f / 30.0f + 0.5f);
         if (bar < 0) {
             bar = 0;
         }
@@ -260,7 +260,7 @@ static void mic_task(void *arg)
         const float trigger = s_thresh > floor_rms * 3.0f ? s_thresh : floor_rms * 3.0f;
 
         /* 持续有声 → 音乐 */
-        const bool active = (maxdb >= MUS_ACTIVE_MIN_DB) || (rms >= 0.15f * s_thresh);
+        const bool active = (maxdb >= MUS_ACTIVE_MIN_DB) || (rms >= 0.08f * s_thresh);
         if (active) {
             sustain_ms += 32;
             gap_ms = 0;
