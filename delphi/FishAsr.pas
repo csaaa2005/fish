@@ -40,7 +40,7 @@ begin
   BorderStyle := bsDialog;
   Position := poScreenCenter;
   ClientWidth := 620;
-  ClientHeight := 396;
+  ClientHeight := 430;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
@@ -155,7 +155,7 @@ begin
   FBtnOk.Parent := Self;
   FBtnOk.Caption := '应用并发送';
   FBtnOk.Left := 100;
-  FBtnOk.Top := 356;
+  FBtnOk.Top := 388;
   FBtnOk.Width := 100;
   FBtnOk.OnClick := DoOk;
 
@@ -163,7 +163,7 @@ begin
   FBtnCancel.Parent := Self;
   FBtnCancel.Caption := '取消';
   FBtnCancel.Left := 210;
-  FBtnCancel.Top := 356;
+  FBtnCancel.Top := 388;
   FBtnCancel.Width := 80;
   FBtnCancel.ModalResult := mrCancel;
 end;
