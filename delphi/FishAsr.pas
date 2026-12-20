@@ -20,6 +20,7 @@ type
     FBtnOk: TButton;
     FBtnCancel: TButton;
     procedure DoOk(Sender: TObject);
+    procedure DoProvChange(Sender: TObject);
   public
     constructor Create(AOwner: TComponent); override;
     procedure LoadFromConfig(const Cfg: string);
@@ -56,6 +57,7 @@ begin
   FcbProv.Items.Add('OpenAI 兼容（Whisper API 等）');
   FcbProv.Items.Add('百度短语音识别');
   FcbProv.ItemIndex := 0;
+  FcbProv.OnChange := DoProvChange;
 
   lbl := TLabel.Create(Self);
   lbl.Parent := Self;
@@ -172,6 +174,20 @@ begin
   FBtnCancel.ModalResult := mrCancel;
 end;
 
+
+procedure TFishAsrForm.DoProvChange(Sender: TObject);
+const
+  URL_OPENAI = 'https://api.openai.com/v1/audio/transcriptions';
+  URL_BAIDU  = 'https://vop.baidu.com/server_api';
+begin
+  if (FEdUrl.Text = '') or (FEdUrl.Text = URL_OPENAI) or (FEdUrl.Text = URL_BAIDU) then
+  begin
+    if FcbProv.ItemIndex = 1 then
+      FEdUrl.Text := URL_BAIDU
+    else
+      FEdUrl.Text := URL_OPENAI;
+  end;
+end;
 procedure TFishAsrForm.DoOk(Sender: TObject);
 begin
   ModalResult := mrOk;

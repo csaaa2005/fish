@@ -452,7 +452,8 @@ static char *asr_baidu(const int16_t *pcm, int n)
             token, b64, pcm_bytes);
         const char *hdr = "Content-Type: application/json";
         time_ensure();
-        const int st = http_do(true, "https://vop.baidu.com/server_api", &hdr, 1,
+        const char *burl = (s_url[0] != '\0') ? s_url : "https://vop.baidu.com/server_api";
+        const int st = http_do(true, burl, &hdr, 1,
                                (const uint8_t *)body, bl, resp, 8192);
         if (st == 200) {
             cJSON *root = cJSON_Parse(resp);
