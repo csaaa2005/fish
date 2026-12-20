@@ -58,6 +58,8 @@ typedef struct {
     int n;
 } asr_job_t;
 
+static void print_hex_line(const char *tag, const char *s, int max);   /* 定义在后面，前面用到 */
+
 static void *bmalloc(size_t n)
 {
     void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
