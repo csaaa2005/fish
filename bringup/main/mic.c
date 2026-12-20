@@ -62,6 +62,8 @@ static volatile bool s_enabled = true;
 static volatile float s_thresh = MIC_THRESH_DEF;
 static volatile bool s_music = false;
 static volatile uint8_t s_bars[MIC_BANDS];
+static float s_spec_db[MIC_BANDS];   /* 频谱平滑（频域 3 点 + 时域快升慢降） */
+static bool s_spec_inited = false;
 
 /* 灵敏度 0..100（50 默认）—— PC 可调，存 NVS */
 static volatile int s_mus_sens = 50;
@@ -249,14 +251,35 @@ static float spectrum_update(const int16_t *pcm, int n, float mean)
         s_fft_im[i] = 0.0f;
     }
     fft(s_fft_re, s_fft_im, MIC_FFT_N);
+    float dbv[MIC_BANDS];
     float maxdb = 0.0f;
     for (int b = 0; b < MIC_BANDS; b++) {
         float p = 0.0f;
         for (int k = s_band_lo[b]; k < s_band_hi[b]; k++) {
             p += s_fft_re[k] * s_fft_re[k] + s_fft_im[k] * s_fft_im[k];
         }
-        const float db = 10.0f * log10f(p + 1.0f);
-        int bar = (int)((db - 62.0f) * 15.0f / 30.0f + 0.5f);
+        dbv[b] = 10.0f * log10f(p + 1.0f);
+        if (dbv[b] > maxdb) {
+            maxdb = dbv[b];
+        }
+    }
+    /* 平滑：频域 3 点（左/中/右 = 1:2:1），再时域快升慢降 */
+    if (!s_spec_inited) {
+        for (int b = 0; b < MIC_BANDS; b++) {
+            s_spec_db[b] = dbv[b];
+        }
+        s_spec_inited = true;
+    }
+    for (int b = 0; b < MIC_BANDS; b++) {
+        const float l = dbv[b > 0 ? b - 1 : 0];
+        const float r = dbv[b + 1 < MIC_BANDS ? b + 1 : MIC_BANDS - 1];
+        const float d = (l + 2.0f * dbv[b] + r) * 0.25f;
+        if (d > s_spec_db[b]) {
+            s_spec_db[b] += (d - s_spec_db[b]) * 0.55f;   /* 上升快 */
+        } else {
+            s_spec_db[b] += (d - s_spec_db[b]) * 0.18f;   /* 下降慢 */
+        }
+        int bar = (int)((s_spec_db[b] - 62.0f) * 15.0f / 30.0f + 0.5f);
         if (bar < 0) {
             bar = 0;
         }
@@ -264,9 +287,6 @@ static float spectrum_update(const int16_t *pcm, int n, float mean)
             bar = 15;
         }
         s_bars[b] = (uint8_t)bar;
-        if (db > maxdb) {
-            maxdb = db;
-        }
     }
     return maxdb;
 }
