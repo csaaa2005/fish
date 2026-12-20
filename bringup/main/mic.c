@@ -45,7 +45,7 @@
 #define MIC_BANDS         MIC_BAND_COUNT
 
 /* 音乐判定 */
-#define MUS_ACTIVE_MIN_DB   55.0f      /* 频带 dB 低于这个视为无声 */
+#define MUS_ACTIVE_MIN_DB   85.0f      /* 频带 dB 低于这个视为无声（实测安静 70~78，说话/音乐 85~100） */
 #define MUS_SUSTAIN_MS      1500       /* 持续有声多久判为音乐 */
 #define MUS_GAP_MS          150        /* 中间停顿超过这个算中断 */
 #define MUS_HOLD_MS         450        /* 音乐结束后保持多久 */
@@ -193,7 +193,7 @@ static float spectrum_update(const int16_t *pcm, int n, float mean)
             p += s_fft_re[k] * s_fft_re[k] + s_fft_im[k] * s_fft_im[k];
         }
         const float db = 10.0f * log10f(p + 1.0f);
-        int bar = (int)((db - 50.0f) * 15.0f / 40.0f + 0.5f);
+        int bar = (int)((db - 70.0f) * 15.0f / 30.0f + 0.5f);
         if (bar < 0) {
             bar = 0;
         }
