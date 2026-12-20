@@ -33,6 +33,8 @@ void wifi_prov_forget(void);
 
 wifi_prov_state_t wifi_prov_state(void);
 const char *wifi_prov_ip(void);
+/* 最近一次断开原因（wifi_err_reason_t，0=无） */
+int wifi_prov_last_reason(void);
 
 /*
  * USB/TCP 发来的配置帧 payload（文本），格式：

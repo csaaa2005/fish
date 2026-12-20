@@ -2413,6 +2413,10 @@ var
   resp: RawByteString;
   ok: Boolean;
   payload: RawByteString;
+  raw, s, s2, ip: string;
+  st, reason, sp, sp2, e: Integer;
+  started: Cardinal;
+  saw_connecting: Boolean;
 begin
   if FStream <> nil then
   begin
@@ -2436,11 +2440,59 @@ begin
       Trim(FEdWifiPass.Text));
 
   ok := SendCfgAndRead(payload, False, resp);
-  if ok then
-    ShowMessage(T('WiFi 配置已发送（设备会保存并连接）',
-      'WiFi config sent (device will save and connect)'))
-  else
+  if not ok then
+  begin
     ShowMessage(T('发送失败', 'Send failed'));
+    Exit;
+  end;
+  { 轮询设备 WiFi 状态（最多 15 秒），弹窗显示成功或失败 }
+  started := GetTickCount;
+  saw_connecting := False;
+  while (GetTickCount - started) < 15000 do
+  begin
+    if SendCfgAndRead('WIFI', True, resp) then
+    begin
+      raw := UTF8ToString(resp);
+      if Copy(raw, 1, 5) = 'WIFI ' then
+      begin
+        e := Pos(#10, raw);
+        if e > 6 then
+          s := Trim(Copy(raw, 6, e - 6))
+        else
+          s := Trim(Copy(raw, 6, Length(raw) - 5));
+        st := -1;
+        reason := 0;
+        ip := '';
+        sp := Pos(' ', s);
+        if sp > 0 then
+        begin
+          st := StrToIntDef(Copy(s, 1, sp - 1), -1);
+          s2 := Copy(s, sp + 1, Length(s) - sp);
+          sp2 := Pos(' ', s2);
+          if sp2 > 0 then
+          begin
+            reason := StrToIntDef(Copy(s2, 1, sp2 - 1), 0);
+            ip := Copy(s2, sp2 + 1, Length(s2) - sp2);
+          end;
+        end;
+        if st = 2 then
+        begin
+          ShowMessage(T('WiFi 连接成功', 'WiFi connected') + #13#10 + 'IP: ' + ip);
+          Exit;
+        end;
+        if st = 1 then
+          saw_connecting := True;
+        if (st = 0) and saw_connecting then
+        begin
+          ShowMessage(T('WiFi 连接失败', 'WiFi connect failed') +
+            ' (reason=' + IntToStr(reason) + ')');
+          Exit;
+        end;
+      end;
+    end;
+    Sleep(700);
+  end;
+  ShowMessage(T('WiFi 连接失败/超时', 'WiFi connect failed/timeout'));
 end;
 
 procedure TFormMain.BtnWifiScanClick(Sender: TObject);

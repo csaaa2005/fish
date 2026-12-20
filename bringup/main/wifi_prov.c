@@ -44,6 +44,7 @@ static volatile bool s_manual_disconnect = false;   /* Forget 之后不要再自
 static volatile bool s_scanning = false;   /* 扫描期间不要重连（会打断扫描） */
 static volatile bool s_ap_connected = false;   /* 已关联 AP（STA_CONNECTED），IP 可能还没到 */
 static bool s_fail_shown = false;
+static volatile int s_last_reason = 0;   /* 最近一次断开原因（给 PC 显示连接失败原因） */
 
 static char s_saved_ssid[33] = "";
 static char s_saved_pass[65] = "";
@@ -158,6 +159,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         s_ap_connected = false;
         s_ip[0] = '\0';
         s_state = WIFI_ST_DISCONNECTED;
+        s_last_reason = reason;
         printf("wifi: disconnected reason=%d\n", reason);
 
         if (s_manual_disconnect) {
@@ -488,6 +490,11 @@ wifi_prov_state_t wifi_prov_state(void)
 const char *wifi_prov_ip(void)
 {
     return s_ip;
+}
+
+int wifi_prov_last_reason(void)
+{
+    return s_last_reason;
 }
 
 /* ---------------- PC 下发的文本配置 ---------------- */

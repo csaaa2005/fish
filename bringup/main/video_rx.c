@@ -185,6 +185,12 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (s_writer != NULL) {
                             s_writer(r, strlen(r));
                         }
+                    } else if (s_need == 4 && memcmp(s_payload, "WIFI", 4) == 0) {
+                        char *obuf = (char *)s_payload;
+                        int n = snprintf(obuf, 128, "WIFI %d %d %s\n#END\n",
+                                         (int)wifi_prov_state(), wifi_prov_last_reason(),
+                                         wifi_prov_ip());
+                        if (s_writer != NULL) s_writer(obuf, (size_t)n);
                     } else if (s_need == 6 && memcmp(s_payload, "ASRGET", 6) == 0) {
                         char *obuf = (char *)s_payload;
                         char cfg[700];
