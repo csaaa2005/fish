@@ -542,7 +542,23 @@ static bool match_kw(const char *text, const char *kw)
             s += sl;
         }
         if (found == NULL) {
-            return false;
+            /* 顺序不通 → 再看“关键词每个字符都出现在文本里（顺序任意）”
+             * 例：keyword=喂鱼 → “把鱼喂了”“喂一下鱼”“把鱼喂一下”都算命中 */
+            for (const char *q = kw; *q != '\0'; ) {
+                const int ql = utf8_len(q);
+                bool hit = false;
+                for (const char *s = text; *s != '\0'; s += utf8_len(s)) {
+                    if (utf8_len(s) == ql && memcmp(s, q, (size_t)ql) == 0) {
+                        hit = true;
+                        break;
+                    }
+                }
+                if (!hit) {
+                    return false;
+                }
+                q += ql;
+            }
+            return true;
         }
         t = found;
         k += kl;
