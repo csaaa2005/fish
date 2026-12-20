@@ -25,7 +25,8 @@ type
     procedure LoadFromConfig(const Cfg: string);
     function CmdList: string;
     function CfgString: string;
-    property Enabled: Boolean read FChkEn.Checked;
+    function GetEnabled: Boolean;
+    property Enabled: Boolean read GetEnabled;
   end;
 
 implementation
@@ -203,6 +204,11 @@ begin
   end;
 end;
 
+
+function TFishAsrForm.GetEnabled: Boolean;
+begin
+  Result := FChkEn.Checked;
+end;
 
 function TFishAsrForm.CmdList: string;
 var
