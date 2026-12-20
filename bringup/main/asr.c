@@ -259,16 +259,42 @@ static void time_ensure(void)
     }
 }
 
+typedef struct {
+    char *buf;
+    int len;
+    int cap;
+} http_acc_t;
+
+static esp_err_t http_evt(esp_http_client_event_t *evt)
+{
+    http_acc_t *a = (http_acc_t *)evt->user_data;
+    if (evt->event_id == HTTP_EVENT_ON_DATA && a != NULL && evt->data != NULL && evt->data_len > 0) {
+        int n = evt->data_len;
+        if (a->len + n > a->cap - 1) {
+            n = a->cap - 1 - a->len;
+        }
+        if (n > 0) {
+            memcpy(a->buf + a->len, evt->data, (size_t)n);
+            a->len += n;
+            a->buf[a->len] = '\0';
+        }
+    }
+    return ESP_OK;
+}
 static int http_do(bool post, const char *url, const char **hdrs, int nhdr,
                    const uint8_t *body, int blen, char *resp, int rcap)
 {
+    http_acc_t acc = { resp, 0, rcap };
+    resp[0] = '\0';
     esp_http_client_config_t cfg = {
         .url = url,
         .method = post ? HTTP_METHOD_POST : HTTP_METHOD_GET,
-        .timeout_ms = 15000,
+        .timeout_ms = 20000,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .buffer_size = 2048,
         .buffer_size_tx = 2048,
+        .event_handler = http_evt,
+        .user_data = &acc,
     };
     esp_http_client_handle_t h = esp_http_client_init(&cfg);
     if (h == NULL) {
@@ -290,12 +316,12 @@ static int http_do(bool post, const char *url, const char **hdrs, int nhdr,
     if (post && body != NULL) {
         esp_http_client_set_post_field(h, (const char *)body, blen);
     }
+    /* esp_http_client_perform 会通过 HTTP_EVENT_ON_DATA 把响应体交给事件回调，
+     * 必须在回调里累积（之前 perform 之后再 read_response 只能拿到空串）。 */
     esp_err_t err = esp_http_client_perform(h);
     int status = -1;
     if (err == ESP_OK) {
         status = esp_http_client_get_status_code(h);
-        int r = esp_http_client_read_response(h, resp, rcap - 1);
-        resp[(r > 0) ? r : 0] = '\0';
     } else {
         printf("asr: http err=%d url=%s\n", (int)err, url);
         resp[0] = '\0';
