@@ -1,4 +1,4 @@
-unit FishAsr;
+﻿unit FishAsr;
 
 interface
 
@@ -173,7 +173,7 @@ begin
   FTrkMus.Min := 0;
   FTrkMus.Max := 100;
   FTrkMus.Position := 50;
-  FTrkMus.TickFrequency := 10;
+  FTrkMus.Frequency := 10;
 
   FLblMusVal := TLabel.Create(Self);
   FLblMusVal.Parent := Self;
@@ -196,7 +196,7 @@ begin
   FTrkVoice.Min := 0;
   FTrkVoice.Max := 100;
   FTrkVoice.Position := 50;
-  FTrkVoice.TickFrequency := 10;
+  FTrkVoice.Frequency := 10;
 
   FLblVoiceVal := TLabel.Create(Self);
   FLblVoiceVal.Parent := Self;
