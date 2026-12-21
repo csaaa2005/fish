@@ -2,6 +2,8 @@
 
 **一块 240×240 的小屏幕：养鱼、投屏、播放视频。**
 
+项目主页（GEEKTONE）：<https://geektone.net/fish/>
+
 设备端 ESP32-S3R8 + ST7789 240×240；PC 端（Windows / Delphi）负责投屏、配置、手绘鱼和视频。
 
 > **许可证：GPL-3.0**（见 [LICENSE](LICENSE)）。
