@@ -30,6 +30,8 @@ extern "C" {
 
 /* ---------------- 接口 ---------------- */
 bool lcd_init(void);
+/* 背光开：lcd_init() 里背光保持熄灭，等启动画面画好后再由 main 调用（避免上电花屏） */
+void lcd_backlight_on(void);
 
 /* 双缓冲：取一块可填的缓冲（阻塞直到有空闲），RGB565 240x240 */
 uint16_t *lcd_get_buffer(void);

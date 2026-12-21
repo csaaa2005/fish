@@ -261,6 +261,12 @@ bool lcd_init(void)
         return false;
     }
 
-    gpio_set_level(LCD_BL, 1);
+    /* 注意：这里不再点亮背光 —— 由 main 在启动画面画好之后调用 lcd_backlight_on()，
+       否则上电会先看到 GRAM 里的随机内容（花屏） */
     return true;
+}
+
+void lcd_backlight_on(void)
+{
+    gpio_set_level(LCD_BL, 1);
 }

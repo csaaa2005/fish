@@ -154,6 +154,12 @@ void app_main(void)
         menu_start();
     }
 
+    /* 背光最后再开：等启动画面（启动色 / 鱼缸首帧）真正刷到屏上再点亮，避免上电花屏 */
+    if (lcd_ok) {
+        vTaskDelay(pdMS_TO_TICKS(150));
+        lcd_backlight_on();
+    }
+
     /* 功能都在独立任务里运行，主任务空闲即可 */
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
