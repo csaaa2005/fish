@@ -4,7 +4,8 @@ uses
   Vcl.Forms,
   FishPCMain in 'FishPCMain.pas' {FormMain},
   FishPaint in 'FishPaint.pas',
-  FishAsr in 'FishAsr.pas';
+  FishAsr in 'FishAsr.pas',
+  FishVideo in 'FishVideo.pas';
 
 {$R *.res}
 

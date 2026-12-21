@@ -30,6 +30,7 @@
 #include "fish_db.h"
 #include "tank_scene.h"
 #include "mic.h"
+#include "ui_mode.h"
 
 #define TAG "fish_legacy"
 
@@ -1175,10 +1176,8 @@ static void legacy_task(void *arg)
         if (dt > 0.1f) {
             dt = 0.1f;
         }
-        const int64_t vf = video_stream_last_frame_us();
-        const bool idle = (vf == 0) ? ((now_us - boot_us) > LEGACY_IDLE_US)
-                                    : ((now_us - vf) > LEGACY_IDLE_US);
-        if (!idle || menu_is_active()) {
+        /* 只有“养鱼”模式才画鱼缸（UP/DN 键切换：养鱼 / 播放视频 / 截屏） */
+        if (menu_is_active() || ui_mode_get() != UI_MODE_FISH) {
             continue;
         }
         const uint32_t now_ms = (uint32_t)(now_us / 1000);

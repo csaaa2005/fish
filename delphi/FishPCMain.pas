@@ -1,4 +1,4 @@
-unit FishPCMain;
+﻿unit FishPCMain;
 
 interface
 
@@ -8,7 +8,7 @@ uses
   System.IniFiles,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Menus,
-  FishStream, FishFrame, FishCapture, FishLang, FishSerial, FishWinUsb, FishWlan, FishPaint, FishAsr;
+  FishStream, FishFrame, FishCapture, FishLang, FishSerial, FishWinUsb, FishWlan, FishPaint, FishAsr, FishVideo;
 
 const
   APP_TITLE = 'Fish 副屏';
@@ -28,6 +28,10 @@ type
   TFormMain = class(TForm)
   private
     FStream: TStreamThread;
+    FVideoStream: TStreamThread;
+    FbtnVideoPlay: TButton;
+    FbtnVideoSave: TButton;
+    FVideoInfo: TLabel;
     FFrame: TCaptureFrame;
     { 上次截屏状态（"按上次保存截屏"用） }
     FHasLast: Boolean;
@@ -134,6 +138,8 @@ type
     procedure BtnAsrClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnStreamClick(Sender: TObject);
+    procedure BtnVideoPlayClick(Sender: TObject);
+    procedure BtnVideoSaveClick(Sender: TObject);
     procedure BtnUpdateClick(Sender: TObject);
     procedure BtnWifiClick(Sender: TObject);
     procedure BtnWifiScanClick(Sender: TObject);
@@ -753,6 +759,39 @@ begin
   FbtnFishFeed.Top := 218;
   FbtnFishFeed.Width := 60;
   FbtnFishFeed.OnClick := BtnFishFeedClick;
+  gb := TGroupBox.Create(Self);
+  gb.Parent := Self;
+  gb.Caption := T('视频（240×240，≤30 秒，无声音）', 'Video (240x240, <=30s, no sound)');
+  gb.Left := 12;
+  gb.Top := 670;
+  gb.Width := 430;
+  gb.Height := 86;
+
+  FbtnVideoPlay := TButton.Create(Self);
+  FbtnVideoPlay.Parent := gb;
+  FbtnVideoPlay.Caption := T('播放视频文件', 'Play video file');
+  FbtnVideoPlay.Left := 16;
+  FbtnVideoPlay.Top := 20;
+  FbtnVideoPlay.Width := 110;
+  FbtnVideoPlay.OnClick := BtnVideoPlayClick;
+
+  FbtnVideoSave := TButton.Create(Self);
+  FbtnVideoSave.Parent := gb;
+  FbtnVideoSave.Caption := T('保存视频到设备', 'Save video to device');
+  FbtnVideoSave.Left := 136;
+  FbtnVideoSave.Top := 20;
+  FbtnVideoSave.Width := 120;
+  FbtnVideoSave.OnClick := BtnVideoSaveClick;
+
+  FVideoInfo := TLabel.Create(Self);
+  FVideoInfo.Parent := gb;
+  FVideoInfo.Left := 16;
+  FVideoInfo.Top := 52;
+  FVideoInfo.Width := 400;
+  FVideoInfo.Height := 24;
+  FVideoInfo.AutoSize := False;
+  FVideoInfo.Caption := 'UP/DN 键切换：养鱼 / 播放视频 / 截屏';
+
   FStatusBar := TStatusBar.Create(Self);
   FStatusBar.Parent := Self;
   FStatusBar.SimpleText := T('就绪', 'Ready');
@@ -762,7 +801,7 @@ begin
   ConnChange(nil);
 
   ClientWidth := 456;
-  ClientHeight := 696;
+  ClientHeight := 768;
 end;
 
 procedure TFormMain.SetDoubleBufferedRec(Ctrl: TWinControl);
@@ -1468,12 +1507,165 @@ end;
 procedure TFormMain.FormDestroy(Sender: TObject);
 begin
   SaveSettings;
+  if FVideoStream <> nil then
+  begin
+    FVideoStream.Terminate;
+    FVideoStream.WaitFor;
+    FreeAndNil(FVideoStream);
+  end;
   if FStream <> nil then
   begin
     FStream.Terminate;
     FStream.WaitFor;
     FreeAndNil(FStream);
   end;
+end;
+
+procedure TFormMain.BtnVideoPlayClick(Sender: TObject);
+var
+  dlg: TOpenDialog;
+  tmpDir, src: string;
+  frames: Integer;
+  afps: Double;
+begin
+  if FVideoStream <> nil then
+  begin
+    FVideoStream.Terminate;
+    FVideoStream.WaitFor;
+    FreeAndNil(FVideoStream);
+    FbtnVideoPlay.Caption := T('播放视频文件', 'Play video file');
+    FStatusBar.SimpleText := T('视频播放已停止', 'Video stopped');
+    Exit;
+  end;
+  if FStream <> nil then
+  begin
+    ShowMessage(T('请先停止截屏', 'Stop capture first'));
+    Exit;
+  end;
+  dlg := TOpenDialog.Create(Self);
+  try
+    dlg.Title := T('选择要推流播放的视频', 'Choose video');
+    dlg.Filter := '视频 (*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.flv)|*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.flv|所有文件|*.*';
+    if not dlg.Execute then
+      Exit;
+    src := dlg.FileName;
+  finally
+    dlg.Free;
+  end;
+  tmpDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'fishvid_frames';
+  Screen.Cursor := crHourGlass;
+  try
+    if not VideoExtract(src, tmpDir, 12, 70, 0, frames, afps) then
+    begin
+      ShowMessage(T('视频解码失败（需要 Python + OpenCV）', 'Video decode failed') + #13#10 + FishVideoLog);
+      Exit;
+    end;
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  FVideoStream := TStreamThread.Create(Trim(FcbPort.Text), 240, 80,
+    FcbConn.ItemIndex = 0, FcbConn.ItemIndex = 2);
+  FVideoStream.SetVideo(tmpDir, Round(afps));
+  FbtnVideoPlay.Caption := T('停止视频', 'Stop video');
+  FVideoInfo.Caption := Format(T('推流中：%d 帧，%.1f fps（设备切到截屏模式）',
+    'Streaming %d frames, %.1f fps'), [frames, afps]);
+  FStatusBar.SimpleText := T('视频推流中', 'Video streaming');
+end;
+
+procedure TFormMain.BtnVideoSaveClick(Sender: TObject);
+const
+  CHUNK = 32768;
+var
+  dlg: TOpenDialog;
+  tmpDir, src, fvid: string;
+  frames, total, fpsOut, off, len: Integer;
+  afps: Double;
+  data, r, payload: RawByteString;
+  fs: TFileStream;
+begin
+  if (FStream <> nil) or (FVideoStream <> nil) then
+  begin
+    ShowMessage(T('请先停止截屏/视频推流', 'Stop capture/video streaming first'));
+    Exit;
+  end;
+  dlg := TOpenDialog.Create(Self);
+  try
+    dlg.Title := T('选择要保存到设备的视频（≤30 秒）', 'Choose video (<=30s)');
+    dlg.Filter := '视频 (*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.flv)|*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.flv|所有文件|*.*';
+    if not dlg.Execute then
+      Exit;
+    src := dlg.FileName;
+  finally
+    dlg.Free;
+  end;
+  tmpDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'fishvid_save_frames';
+  Screen.Cursor := crHourGlass;
+  try
+    if not VideoExtract(src, tmpDir, 12, 70, 30, frames, afps) then
+    begin
+      ShowMessage(T('视频解码失败（需要 Python + OpenCV）', 'Video decode failed') + #13#10 + FishVideoLog);
+      Exit;
+    end;
+    fpsOut := Round(afps);
+    if fpsOut < 1 then
+      fpsOut := 12;
+    fvid := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'fishvid.fvid';
+    if not VideoPack(tmpDir, fvid, fpsOut, frames, total) then
+    begin
+      ShowMessage(T('视频打包/大小校验失败', 'Video pack/size check failed') + #13#10 + FishVideoLog);
+      Exit;
+    end;
+    if (total <= 0) or (total > $BD8000) then
+    begin
+      ShowMessage(T('视频文件太大：', 'Video too large: ') + IntToStr(total));
+      Exit;
+    end;
+    fs := TFileStream.Create(fvid, fmOpenRead);
+    try
+      SetLength(data, fs.Size);
+      fs.ReadBuffer(data[1], fs.Size);
+    finally
+      fs.Free;
+    end;
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  Screen.Cursor := crHourGlass;
+  try
+    off := 0;
+    while off < total do
+    begin
+      len := total - off;
+      if len > CHUNK then
+        len := CHUNK;
+      SetLength(payload, 8 + len);
+      Move(off, payload[1], 4);
+      Move(total, payload[5], 4);
+      Move(data[off + 1], payload[9], len);
+      if not SendCfgAndRead(payload, False, r, 6) then
+      begin
+        ShowMessage(T('视频传输失败', 'Video transfer failed'));
+        Exit;
+      end;
+      off := off + len;
+      FStatusBar.SimpleText := Format(T('保存视频 %d%%', 'Saving %d%%'), [off * 100 div total]);
+      Application.ProcessMessages;
+    end;
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  if SendCfgAndRead('VIDQ', True, r) then
+  begin
+    if Pos('VID ' + IntToStr(frames) + ' ' + IntToStr(fpsOut) + ' ', string(r)) > 0 then
+      ShowMessage(Format(T('视频已存入设备：%d 帧，%d fps，%d 字节', 'Saved: %d frames, %d fps, %d bytes'),
+        [frames, fpsOut, total]))
+    else
+      ShowMessage(T('设备校验失败：', 'Device verify failed: ') + string(r));
+  end
+  else
+    ShowMessage(T('查询设备视频信息失败', 'VIDQ failed'));
+  FVideoInfo.Caption := Format(T('设备视频：%d 帧 %d fps %d 字节', '%d frames %d fps %d bytes'),
+    [frames, fpsOut, total]);
 end;
 
 procedure TFormMain.TimerTimer(Sender: TObject);

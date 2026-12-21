@@ -34,15 +34,20 @@ type
     FLastSize: Integer;
     FError: string;
     FLock: TCriticalSection;
+    FVideoFiles: TStringList;
+    FVideoFps: Integer;
+    FVideoIdx: Integer;
     procedure SetError(const S: string);
     function BuildFrame(Seq, DataLen: Cardinal; Res: Integer;
       Payload: TMemoryStream): TMemoryStream;
+    function NextVideoFrame: TMemoryStream;
   protected
     procedure Execute; override;
   public
     constructor Create(const APort: string; ARes, AQuality: Integer;
       AUseWinUsb: Boolean = False; AUseWifi: Boolean = False);
     destructor Destroy; override;
+    procedure SetVideo(const ADir: string; AFps: Integer);
     property FPS: Single read FFPS;
     property LastSize: Integer read FLastSize;
     function TakeError: string;
@@ -85,7 +90,53 @@ destructor TStreamThread.Destroy;
 begin
   FLinks.Free;
   FLock.Free;
+  FVideoFiles.Free;
   inherited;
+end;
+
+procedure TStreamThread.SetVideo(const ADir: string; AFps: Integer);
+var
+  sr: TSearchRec;
+  dir: string;
+begin
+  if FVideoFiles = nil then
+    FVideoFiles := TStringList.Create;
+  FVideoFiles.Clear;
+  dir := IncludeTrailingPathDelimiter(ADir);
+  if System.SysUtils.FindFirst(dir + 'f*.jpg', faAnyFile, sr) = 0 then
+  begin
+    repeat
+      if (sr.Attr and faDirectory) = 0 then
+        FVideoFiles.Add(dir + sr.Name);
+    until System.SysUtils.FindNext(sr) <> 0;
+    System.SysUtils.FindClose(sr);
+  end;
+  FVideoFiles.Sort;
+  FVideoIdx := 0;
+  FVideoFps := AFps;
+  if FVideoFps < 1 then
+    FVideoFps := 12;
+end;
+
+function TStreamThread.NextVideoFrame: TMemoryStream;
+var
+  fs: TFileStream;
+begin
+  Result := TMemoryStream.Create;
+  if (FVideoFiles = nil) or (FVideoFiles.Count = 0) then
+    Exit;
+  if FVideoIdx >= FVideoFiles.Count then
+    FVideoIdx := 0;
+  fs := TFileStream.Create(FVideoFiles[FVideoIdx], fmOpenRead or fmShareDenyNone);
+  try
+    Result.CopyFrom(fs, 0);
+  finally
+    fs.Free;
+  end;
+  Result.Position := 0;
+  Inc(FVideoIdx);
+  if FVideoIdx >= FVideoFiles.Count then
+    FVideoIdx := 0;
 end;
 
 procedure TStreamThread.SetError(const S: string);
@@ -147,6 +198,7 @@ var
   cur, nxt, pkt: TMemoryStream;
   seq: Cardinal;
   t0: Cardinal;
+  tFrame: Cardinal;
   n0: Cardinal;
   i, j: Integer;
   ok, got: Boolean;
@@ -202,8 +254,12 @@ begin
     end;
 
     seq := 0;
+    tFrame := 0;
     r := CurrentCaptureRect;
-    cur := CaptureJpegRect(FRes, FQuality, r);
+    if FVideoFiles <> nil then
+      cur := NextVideoFrame
+    else
+      cur := CaptureJpegRect(FRes, FQuality, r);
     t0 := GetTickCount;
     n0 := 0;
 
@@ -238,10 +294,28 @@ begin
       Inc(seq);
 
       // 设备解码期间准备下一帧
-      r := CurrentCaptureRect;
-      nxt := CaptureJpegRect(FRes, FQuality, r);
+      if FVideoFiles <> nil then
+        nxt := NextVideoFrame
+      else
+      begin
+        r := CurrentCaptureRect;
+        nxt := CaptureJpegRect(FRes, FQuality, r);
+      end;
       cur.Free;
       cur := nxt;
+
+      if FVideoFiles <> nil then
+      begin
+        // 按视频帧率节拍发送（视频推流）
+        if tFrame = 0 then
+          tFrame := GetTickCount
+        else
+        begin
+          while (not Terminated) and ((GetTickCount - tFrame) < Cardinal(1000 div FVideoFps)) do
+            Sleep(5);
+          tFrame := GetTickCount;
+        end;
+      end;
 
       if FUseWifi then
       begin

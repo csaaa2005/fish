@@ -34,6 +34,8 @@
 #include "fish_legacy.h"
 #include "mic.h"
 #include "asr.h"
+#include "video_play.h"
+#include "ui_mode.h"
 
 /*
  * 上电时按住 SET 键（GPIO4）→ 调试模式：USB Serial/JTAG（有 COM 口和日志）
@@ -143,6 +145,8 @@ void app_main(void)
         mic_start();
         /* 联网语音识别（可选）：参数由 PC app 配置 */
         asr_start();
+        /* 本地视频播放（UP/DN 键切到 “Play video” 时播放 flash 里的 FVID） */
+        video_play_start();
     }
 
     /* 按键菜单 */

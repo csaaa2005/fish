@@ -19,6 +19,8 @@
 #include "fish_legacy.h"
 #include "mic.h"
 #include "asr.h"
+#include "ui_mode.h"
+#include "video_play.h"
 
 #include "video_proto.h"
 #include "video_stream.h"
@@ -185,6 +187,21 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                         if (s_writer != NULL) {
                             s_writer(r, strlen(r));
                         }
+                    } else if (s_need == 4 && memcmp(s_payload, "VIDQ", 4) == 0) {
+                        char *obuf = (char *)s_payload;
+                        int n = snprintf(obuf, 128, "VID %d %d %u\n#END\n",
+                                         video_play_frames(), video_play_fps(),
+                                         (unsigned)video_play_size());
+                        if (s_writer != NULL) s_writer(obuf, (size_t)n);
+                    } else if (s_need > 7 && memcmp(s_payload, "UIMODE ", 7) == 0) {
+                        int m = -1;
+                        char tbuf[12];
+                        size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
+                        memcpy(tbuf, s_payload, n); tbuf[n] = '\0';
+                        bool ok = (sscanf(tbuf, "UIMODE %d", &m) == 1) && m >= 0 && m <= 2;
+                        if (ok) ui_mode_set(m);
+                        const char *r = ok ? "UIMODEOK\n#END\n" : "UIMODEERR\n#END\n";
+                        if (s_writer != NULL) s_writer(r, strlen(r));
                     } else if (s_need == 4 && memcmp(s_payload, "WIFI", 4) == 0) {
                         char *obuf = (char *)s_payload;
                         int n = snprintf(obuf, 128, "WIFI %d %d %s\n#END\n",
@@ -355,6 +372,14 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
                     /* 手绘鱼像素图：[w][h][size][0] + RGB565(LE) */
                     if (s_need > 4) {
                         fish_legacy_upload_sprite(s_payload, s_need);
+                    }
+                } else if (s_type == VPROTO_TYPE_VIDEO) {
+                    /* 视频文件上传：[u32 off][u32 total][data…] → assets 0x8000 之后 */
+                    if (s_need >= 8) {
+                        uint32_t off = 0, total = 0;
+                        memcpy(&off, s_payload, 4);
+                        memcpy(&total, s_payload + 4, 4);
+                        video_play_upload(off, total, s_payload + 8, s_need - 8);
                     }
                 } else if (s_type == VPROTO_TYPE_OTA) {
                     /* OTA 固件分片 */

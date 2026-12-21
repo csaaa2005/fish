@@ -20,6 +20,7 @@
 #include "video_rx.h"
 #include "video_stream.h"
 #include "menu.h"
+#include "ui_mode.h"
 
 #define VIDEO_TASK_STACK    4096
 
@@ -37,6 +38,10 @@ bool video_show_jpeg(const uint8_t *jpg, size_t len, uint16_t w, uint16_t h)
     }
     /* 菜单打开时屏幕归菜单用；视频帧照常 ACK、只是不画 */
     if (menu_is_active()) {
+        return true;
+    }
+    /* 只有“截屏”模式才显示 PC 推来的画面（UP/DN 键切换） */
+    if (ui_mode_get() != UI_MODE_MIRROR) {
         return true;
     }
     uint16_t *fb = lcd_get_buffer();

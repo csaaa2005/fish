@@ -32,6 +32,7 @@
 #include "mic.h"
 #include "fish_legacy.h"
 #include "asr.h"
+#include "ui_mode.h"
 
 #define MIC_GPIO_CLK      GPIO_NUM_38
 #define MIC_GPIO_DIN      GPIO_NUM_39
@@ -311,8 +312,20 @@ static void mic_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
-        const int n = (int)(got / 2);
         const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+
+        /* 播放视频 / 截屏 时：音乐频谱和语音声控无效（不触发受惊/录音/睡觉） */
+        if (ui_mode_get() != UI_MODE_FISH) {
+            rec_active = false;
+            s_music = false;
+            for (int i = 0; i < MIC_BANDS; i++) {
+                s_bars[i] = 0;
+            }
+            last_loud_ms = now;
+            continue;
+        }
+
+        const int n = (int)(got / 2);
 
         /* PDM→PCM 输出带直流偏置：先减去本块均值（DC 去除）再算 RMS/峰值 */
         int32_t sum = 0;

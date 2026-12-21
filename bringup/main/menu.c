@@ -22,6 +22,7 @@
 #include "fish_legacy.h"
 #include "ui_text.h"
 #include "wifi_prov.h"
+#include "ui_mode.h"
 #include "menu.h"
 #include "keys.h"
 
@@ -460,6 +461,14 @@ static void menu_task(void *arg)
                 fish_legacy_feed(0);   /* 菜单关闭时：短按 SET（SW）= 喂食 */
             } else if (ev_set == EV_LONG) {
                 open_menu();
+            } else if (ev_up == EV_SHORT) {
+                /* UP（GPIO5）：切换功能 养鱼 → 播放视频 → 截屏 → 养鱼 */
+                ui_mode_step(1);
+                menu_toast(ui_mode_name(), 1200);
+            } else if (ev_dn == EV_SHORT) {
+                /* DN（GPIO6）：反向切换 */
+                ui_mode_step(-1);
+                menu_toast(ui_mode_name(), 1200);
             }
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;

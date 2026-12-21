@@ -36,6 +36,8 @@ extern "C" {
 #define VPROTO_TYPE_OTA     4
 /* 手绘自定义鱼像素图：payload = [w][h][size][pad] + w*h*2 RGB565(LE) */
 #define VPROTO_TYPE_CUSTOM  5
+/* 视频上传到 flash：payload = [u32 off][u32 total][data…]（存 assets 0x8000 之后，FVID） */
+#define VPROTO_TYPE_VIDEO   6
 
 /* 设备 → PC 的流控应答：每显示完一帧回 1 字节 ACK，PC 收到后再发下一帧 */
 #define VPROTO_ACK          0xA5
