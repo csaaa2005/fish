@@ -12,7 +12,7 @@ def emit(**kw):
     for k, v in kw.items():
         print('%s=%s' % (k, v))
 
-def extract(src, outdir, fps, quality, maxsec):
+def extract(src, outdir, fps, quality, maxsec, mode='fit'):
     try:
         import numpy as np
         import cv2
@@ -56,13 +56,22 @@ def extract(src, outdir, fps, quality, maxsec):
         if (i % keep) != 0:
             continue
         h, w = fr.shape[:2]
-        sc = min(float(W) / w, float(H) / h)
-        nw, nh = max(1, int(round(w * sc))), max(1, int(round(h * sc)))
-        small = cv2.resize(fr, (nw, nh), interpolation=cv2.INTER_AREA)
-        canvas = np.zeros((H, W, 3), dtype=np.uint8)
-        x = (W - nw) // 2
-        y = (H - nh) // 2
-        canvas[y:y + nh, x:x + nw] = small
+        if mode == 'crop':
+            # 截取最大方形区域（居中），保持比例，直接缩放到 240x240
+            side = min(w, h)
+            x0 = (w - side) // 2
+            y0 = (h - side) // 2
+            sq = fr[y0:y0 + side, x0:x0 + side]
+            canvas = cv2.resize(sq, (W, H), interpolation=cv2.INTER_AREA)
+        else:
+            # 等比例缩小到 240x240 内，留黑边
+            sc = min(float(W) / w, float(H) / h)
+            nw, nh = max(1, int(round(w * sc))), max(1, int(round(h * sc)))
+            small = cv2.resize(fr, (nw, nh), interpolation=cv2.INTER_AREA)
+            canvas = np.zeros((H, W, 3), dtype=np.uint8)
+            x = (W - nw) // 2
+            y = (H - nh) // 2
+            canvas[y:y + nh, x:x + nw] = small
         ok2, buf = cv2.imencode('.jpg', canvas, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
         if not ok2:
             continue
@@ -126,7 +135,8 @@ def main():
         if len(sys.argv) < 7:
             emit(ok=0, err='usage: extract src outdir fps quality maxsec')
             return 2
-        return extract(sys.argv[2], sys.argv[3], float(sys.argv[4]), int(sys.argv[5]), float(sys.argv[6]))
+        mode = sys.argv[7] if len(sys.argv) > 7 else 'fit'
+        return extract(sys.argv[2], sys.argv[3], float(sys.argv[4]), int(sys.argv[5]), float(sys.argv[6]), mode)
     if cmd == 'pack':
         if len(sys.argv) < 5:
             emit(ok=0, err='usage: pack indir outfile fps')

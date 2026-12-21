@@ -31,6 +31,7 @@ type
     FVideoStream: TStreamThread;
     FbtnVideoPlay: TButton;
     FbtnVideoSave: TButton;
+    FcbVideoFit: TComboBox;
     FVideoInfo: TLabel;
     FFrame: TCaptureFrame;
     { 上次截屏状态（"按上次保存截屏"用） }
@@ -783,6 +784,16 @@ begin
   FbtnVideoSave.Width := 120;
   FbtnVideoSave.OnClick := BtnVideoSaveClick;
 
+  FcbVideoFit := TComboBox.Create(Self);
+  FcbVideoFit.Parent := gb;
+  FcbVideoFit.Left := 262;
+  FcbVideoFit.Top := 20;
+  FcbVideoFit.Width := 156;
+  FcbVideoFit.Style := csDropDownList;
+  FcbVideoFit.Items.Add(T('等比例缩小（留黑边）', 'Fit (letterbox)'));
+  FcbVideoFit.Items.Add(T('截取最大方形（居中）', 'Crop max square'));
+  FcbVideoFit.ItemIndex := 0;
+
   FVideoInfo := TLabel.Create(Self);
   FVideoInfo.Parent := gb;
   FVideoInfo.Left := 16;
@@ -1527,6 +1538,7 @@ var
   tmpDir, src: string;
   frames: Integer;
   afps: Double;
+  fitMode: string;
 begin
   if FVideoStream <> nil then
   begin
@@ -1553,9 +1565,13 @@ begin
     dlg.Free;
   end;
   tmpDir := ExtractFilePath(ParamStr(0)) + 'fishvid_frames';
+  if FcbVideoFit.ItemIndex = 1 then
+    fitMode := 'crop'
+  else
+    fitMode := 'fit';
   Screen.Cursor := crHourGlass;
   try
-    if not VideoExtract(src, tmpDir, 12, 70, 0, frames, afps) then
+    if not VideoExtract(src, tmpDir, 12, 70, 0, frames, afps, fitMode) then
     begin
       ShowMessage(T('视频解码失败（需要 Python + OpenCV）', 'Video decode failed') + #13#10 + FishVideoLog);
       Exit;
@@ -1583,6 +1599,7 @@ var
   afps: Double;
   data, r, payload: RawByteString;
   fs: TFileStream;
+  fitMode: string;
 begin
   if (FStream <> nil) or (FVideoStream <> nil) then
   begin
@@ -1600,9 +1617,13 @@ begin
     dlg.Free;
   end;
   tmpDir := ExtractFilePath(ParamStr(0)) + 'fishvid_save_frames';
+  if FcbVideoFit.ItemIndex = 1 then
+    fitMode := 'crop'
+  else
+    fitMode := 'fit';
   Screen.Cursor := crHourGlass;
   try
-    if not VideoExtract(src, tmpDir, 12, 70, 30, frames, afps) then
+    if not VideoExtract(src, tmpDir, 12, 70, 30, frames, afps, fitMode) then
     begin
       ShowMessage(T('视频解码失败（需要 Python + OpenCV）', 'Video decode failed') + #13#10 + FishVideoLog);
       Exit;

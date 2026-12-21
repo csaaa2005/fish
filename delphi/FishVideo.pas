@@ -7,7 +7,7 @@ uses
 
 { 用 FishVideo.py（Python + OpenCV）把视频转成 240×240 JPEG 帧 }
 function VideoExtract(const Src, OutDir: string; Fps, Quality, MaxSec: Integer;
-  out Frames: Integer; out ActualFps: Double): Boolean;
+  out Frames: Integer; out ActualFps: Double; const FitMode: string): Boolean;
 
 { 把帧目录打成 FVID 文件（头 + 索引 + JPEG 帧），并校验大小 }
 function VideoPack(const InDir, OutFile: string; Fps: Integer;
@@ -142,7 +142,7 @@ begin
 end;
 
 function VideoExtract(const Src, OutDir: string; Fps, Quality, MaxSec: Integer;
-  out Frames: Integer; out ActualFps: Double): Boolean;
+  out Frames: Integer; out ActualFps: Double; const FitMode: string): Boolean;
 var
   py, script, args, log, sf: string;
 begin
@@ -152,8 +152,12 @@ begin
   script := ExtractFilePath(ParamStr(0)) + 'FishVideo.py';
   if not FileExists(script) then
     script := ExtractFilePath(ParamStr(0)) + 'delphi\FishVideo.py';
-  args := '"' + py + '" "' + script + '" extract "' + Src + '" "' + OutDir + '" ' +
-    IntToStr(Fps) + ' ' + IntToStr(Quality) + ' ' + IntToStr(MaxSec);
+  if FitMode = '' then
+    args := '"' + py + '" "' + script + '" extract "' + Src + '" "' + OutDir + '" ' +
+      IntToStr(Fps) + ' ' + IntToStr(Quality) + ' ' + IntToStr(MaxSec)
+  else
+    args := '"' + py + '" "' + script + '" extract "' + Src + '" "' + OutDir + '" ' +
+      IntToStr(Fps) + ' ' + IntToStr(Quality) + ' ' + IntToStr(MaxSec) + ' ' + FitMode;
   if not RunScript(args, log) then
     Exit(False);
   Result := GetKeyVal(log, 'ok') = '1';
