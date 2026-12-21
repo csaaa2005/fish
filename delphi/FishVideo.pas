@@ -27,15 +27,17 @@ end;
 
 function FindPython: string;
 var
-  cand: array[0..3] of string;
+  cand: array[0..4] of string;
   i: Integer;
 begin
   Result := '';
-  cand[0] := GetEnvironmentVariable('LOCALAPPDATA') + '\Programs\Python\Python37\python.exe';
-  cand[1] := 'C:\Python37\python.exe';
-  cand[2] := 'C:\Python39\python.exe';
-  cand[3] := 'C:\Python311\python.exe';
-  for i := 0 to 3 do
+  { 优先用随包放在 FishPC.exe 旁边的 python\python.exe（发布包），再用本机安装的 }
+  cand[0] := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + 'python\python.exe';
+  cand[1] := GetEnvironmentVariable('LOCALAPPDATA') + '\Programs\Python\Python37\python.exe';
+  cand[2] := 'C:\Python37\python.exe';
+  cand[3] := 'C:\Python39\python.exe';
+  cand[4] := 'C:\Python311\python.exe';
+  for i := 0 to 4 do
     if (cand[i] <> '') and FileExists(cand[i]) then
     begin
       Result := cand[i];
