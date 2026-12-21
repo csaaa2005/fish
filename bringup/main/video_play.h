@@ -17,6 +17,8 @@ extern "C" {
 #define VIDEO_FLASH_MAX    0xBD8000u    /* 0xBE0000 - 0x8000 */
 
 bool video_play_start(void);
+/* 上传视频中（让显示任务让出 CPU） */
+bool video_play_uploading(void);
 bool video_play_check(void);            /* 读 header 校验；返回是否可播 */
 void video_play_upload(uint32_t off, uint32_t total, const uint8_t *data, size_t len);
 int  video_play_frames(void);

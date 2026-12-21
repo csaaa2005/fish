@@ -41,6 +41,22 @@ typedef struct {
 static const esp_partition_t *s_part = NULL;
 static fvid_hdr_t s_hdr;
 static bool s_hdr_ok = false;
+static volatile bool s_uploading = false;
+static volatile uint32_t s_upload_ms = 0;
+
+/* 上传视频期间为 true：让鱼缸等显示任务让出 CPU（8 秒没新分片就自动解除） */
+bool video_play_uploading(void)
+{
+    if (!s_uploading) {
+        return false;
+    }
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    if ((uint32_t)(now - s_upload_ms) > 8000u) {
+        s_uploading = false;
+        return false;
+    }
+    return true;
+}
 
 static const esp_partition_t *vid_part(void)
 {
@@ -102,6 +118,8 @@ void video_play_upload(uint32_t off, uint32_t total, const uint8_t *data, size_t
     if (off > total || len > (size_t)(total - off)) {
         return;
     }
+    s_uploading = true;
+    s_upload_ms = (uint32_t)(esp_timer_get_time() / 1000);
     if (off == 0) {
         size_t erase_len = ((size_t)total + 4095u) & ~(size_t)4095u;
         if (VIDEO_FLASH_BASE + erase_len > p->size) {
@@ -130,6 +148,7 @@ void video_play_upload(uint32_t off, uint32_t total, const uint8_t *data, size_t
         free(tmp);
     }
     if (off + len >= total) {
+        s_uploading = false;
         printf("video: upload done total=%u\n", (unsigned)total);
         if (video_play_check()) {
             printf("video: FVID ok frames=%u fps=%u size=%u\n",

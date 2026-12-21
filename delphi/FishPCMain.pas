@@ -33,6 +33,7 @@ type
     FbtnVideoSave: TButton;
     FcbVideoFit: TComboBox;
     FVideoInfo: TLabel;
+    FProgVideo: TProgressBar;
     FLastVideoDir: string;
     FFrame: TCaptureFrame;
     { 上次截屏状态（"按上次保存截屏"用） }
@@ -767,7 +768,7 @@ begin
   gb.Left := 12;
   gb.Top := 670;
   gb.Width := 430;
-  gb.Height := 86;
+  gb.Height := 108;
 
   FbtnVideoPlay := TButton.Create(Self);
   FbtnVideoPlay.Parent := gb;
@@ -804,6 +805,17 @@ begin
   FVideoInfo.AutoSize := False;
   FVideoInfo.Caption := 'UP/DN 键切换：养鱼 / 播放视频 / 截屏';
 
+  FProgVideo := TProgressBar.Create(Self);
+  FProgVideo.Parent := gb;
+  FProgVideo.Left := 16;
+  FProgVideo.Top := 80;
+  FProgVideo.Width := 398;
+  FProgVideo.Height := 16;
+  FProgVideo.Min := 0;
+  FProgVideo.Max := 100;
+  FProgVideo.Position := 0;
+  FProgVideo.Visible := False;
+
   FStatusBar := TStatusBar.Create(Self);
   FStatusBar.Parent := Self;
   FStatusBar.SimpleText := T('就绪', 'Ready');
@@ -813,7 +825,7 @@ begin
   ConnChange(nil);
 
   ClientWidth := 456;
-  ClientHeight := 768;
+  ClientHeight := 790;
 end;
 
 procedure TFormMain.SetDoubleBufferedRec(Ctrl: TWinControl);
@@ -1609,11 +1621,18 @@ var
   fs: TFileStream;
   fitMode: string;
 begin
-  if (FStream <> nil) or (FVideoStream <> nil) then
+  { 发送前先停掉正在进行的截屏 / 视频推流，并把设备切回养鱼模式（停止本地视频解码）：
+    把 CPU 全让给传输 }
+  if FVideoStream <> nil then
   begin
-    ShowMessage(T('请先停止截屏/视频推流', 'Stop capture/video streaming first'));
-    Exit;
+    FVideoStream.Terminate;
+    FVideoStream.WaitFor;
+    FreeAndNil(FVideoStream);
+    FbtnVideoPlay.Caption := T('播放视频文件', 'Play video file');
   end;
+  if FStream <> nil then
+    StopStream;
+  SendCfgAndRead('UIMODE 0', True, r);
   dlg := TOpenDialog.Create(Self);
   try
     dlg.Title := T('选择要保存到设备的视频（≤30 秒）', 'Choose video (<=30s)');
@@ -1665,6 +1684,10 @@ begin
     Screen.Cursor := crDefault;
   end;
   Screen.Cursor := crHourGlass;
+  FProgVideo.Max := total;
+  FProgVideo.Position := 0;
+  FProgVideo.Visible := True;
+  FbtnVideoSave.Enabled := False;
   try
     off := 0;
     while off < total do
@@ -1684,12 +1707,17 @@ begin
         Exit;
       end;
       off := off + len;
+      FProgVideo.Position := off;
       FStatusBar.SimpleText := Format(T('保存视频 %d%%', 'Saving %d%%'), [off * 100 div total]);
       Application.ProcessMessages;
     end;
+    FProgVideo.Position := FProgVideo.Max;
+    Application.ProcessMessages;
   finally
+    FbtnVideoSave.Enabled := True;
     Screen.Cursor := crDefault;
   end;
+  FProgVideo.Visible := False;
   if SendCfgAndRead('VIDQ', True, r) then
   begin
     if Pos(RawByteString('VID ' + IntToStr(frames) + ' ' + IntToStr(fpsOut) + ' '), r) > 0 then
