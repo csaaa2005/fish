@@ -45,7 +45,7 @@ type
     procedure Execute; override;
   public
     constructor Create(const APort: string; ARes, AQuality: Integer;
-      AUseWinUsb: Boolean = False; AUseWifi: Boolean = False);
+      AUseWinUsb: Boolean = False; AUseWifi: Boolean = False; ASuspended: Boolean = False);
     destructor Destroy; override;
     procedure SetVideo(const ADir: string; AFps: Integer);
     property FPS: Single read FFPS;
@@ -73,9 +73,9 @@ begin
 end;
 
 constructor TStreamThread.Create(const APort: string; ARes, AQuality: Integer;
-  AUseWinUsb, AUseWifi: Boolean);
+  AUseWinUsb, AUseWifi: Boolean; ASuspended: Boolean);
 begin
-  inherited Create(False);
+  inherited Create(ASuspended);
   FreeOnTerminate := False;
   FPort := APort;
   FRes := ARes;
@@ -98,24 +98,30 @@ procedure TStreamThread.SetVideo(const ADir: string; AFps: Integer);
 var
   sr: TSearchRec;
   dir: string;
+  sl: TStringList;
 begin
-  if FVideoFiles = nil then
-    FVideoFiles := TStringList.Create;
-  FVideoFiles.Clear;
-  dir := IncludeTrailingPathDelimiter(ADir);
-  if System.SysUtils.FindFirst(dir + 'f*.jpg', faAnyFile, sr) = 0 then
-  begin
-    repeat
-      if (sr.Attr and faDirectory) = 0 then
-        FVideoFiles.Add(dir + sr.Name);
-    until System.SysUtils.FindNext(sr) <> 0;
-    System.SysUtils.FindClose(sr);
+  if AFps < 1 then
+    AFps := 12;
+  FVideoFps := AFps;          // 先设帧率：线程一看到 FVideoFiles 非空就会用它（否则 1000 div 0）
+  sl := TStringList.Create;
+  try
+    dir := IncludeTrailingPathDelimiter(ADir);
+    if System.SysUtils.FindFirst(dir + 'f*.jpg', faAnyFile, sr) = 0 then
+    begin
+      repeat
+        if (sr.Attr and faDirectory) = 0 then
+          sl.Add(dir + sr.Name);
+      until System.SysUtils.FindNext(sr) <> 0;
+      System.SysUtils.FindClose(sr);
+    end;
+    sl.Sort;
+    if FVideoFiles = nil then
+      FVideoFiles := TStringList.Create;
+    FVideoFiles.Assign(sl);
+  finally
+    sl.Free;
   end;
-  FVideoFiles.Sort;
   FVideoIdx := 0;
-  FVideoFps := AFps;
-  if FVideoFps < 1 then
-    FVideoFps := 12;
 end;
 
 function TStreamThread.NextVideoFrame: TMemoryStream;
@@ -311,6 +317,8 @@ begin
           tFrame := GetTickCount
         else
         begin
+          if FVideoFps < 1 then
+            FVideoFps := 12;
           while (not Terminated) and ((GetTickCount - tFrame) < Cardinal(1000 div FVideoFps)) do
             Sleep(5);
           tFrame := GetTickCount;

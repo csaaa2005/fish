@@ -1564,8 +1564,9 @@ begin
     Screen.Cursor := crDefault;
   end;
   FVideoStream := TStreamThread.Create(Trim(FcbPort.Text), 240, 80,
-    FcbConn.ItemIndex = 0, FcbConn.ItemIndex = 2);
+    FcbConn.ItemIndex = 0, FcbConn.ItemIndex = 2, True);
   FVideoStream.SetVideo(tmpDir, Round(afps));
+  FVideoStream.Start;
   FbtnVideoPlay.Caption := T('停止视频', 'Stop video');
   FVideoInfo.Caption := Format(T('推流中：%d 帧，%.1f fps（设备切到截屏模式）',
     'Streaming %d frames, %.1f fps'), [frames, afps]);
