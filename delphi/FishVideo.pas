@@ -70,35 +70,60 @@ end;
 
 function RunScript(const Args: string; out Log: string): Boolean;
 var
-  bat, logFile, cmd: string;
+  logFile, errmsg: string;
   sl: TStringList;
   si: TStartupInfo;
   pi: TProcessInformation;
+  sa: TSecurityAttributes;
+  hLog, hNul: THandle;
+  ok: Boolean;
 begin
   Result := False;
   Log := '';
-  logFile := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'fishvideo_out.txt';
-  bat := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'fishvideo_run.bat';
-  if FileExists(logFile) then
-    DeleteFile(logFile);
-  sl := TStringList.Create;
-  try
-    sl.Add('@echo off');
-    sl.Add(Args + ' > "' + logFile + '" 2>&1');
-    sl.SaveToFile(bat);
-  finally
-    sl.Free;
+  logFile := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'fishvideo_out_' +
+    IntToStr(GetTickCount) + '.txt';
+  FillChar(sa, SizeOf(sa), 0);
+  sa.nLength := SizeOf(sa);
+  sa.bInheritHandle := True;
+  hLog := CreateFile(PChar(logFile), GENERIC_WRITE, FILE_SHARE_READ or FILE_SHARE_WRITE,
+    @sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+  if hLog = INVALID_HANDLE_VALUE then
+  begin
+    { %TEMP% 写不了 → 退到 exe 所在目录 }
+    logFile := ExtractFilePath(ParamStr(0)) + 'fishvideo_out_' + IntToStr(GetTickCount) + '.txt';
+    hLog := CreateFile(PChar(logFile), GENERIC_WRITE, FILE_SHARE_READ or FILE_SHARE_WRITE,
+      @sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
   end;
+  if hLog = INVALID_HANDLE_VALUE then
+  begin
+    GLog := 'cannot create log file: ' + IntToStr(GetLastError());
+    Exit;
+  end;
+  hNul := CreateFile('NUL', GENERIC_READ, FILE_SHARE_READ or FILE_SHARE_WRITE,
+    @sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
   FillChar(si, SizeOf(si), 0);
   si.cb := SizeOf(si);
+  si.dwFlags := STARTF_USESTDHANDLES or STARTF_USESHOWWINDOW;
+  si.wShowWindow := SW_HIDE;
+  si.hStdOutput := hLog;
+  si.hStdError := hLog;
+  si.hStdInput := hNul;
   FillChar(pi, SizeOf(pi), 0);
-  cmd := 'cmd.exe /c "' + bat + '"';
-  if not CreateProcess(nil, PChar(cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, si, pi) then
-    Exit;
-  WaitForSingleObject(pi.hProcess, 180000);
-  CloseHandle(pi.hProcess);
-  CloseHandle(pi.hThread);
-  Result := True;
+  { 直接 CreateProcess 运行 python —— 不写 .bat（%TEMP% 下建 bat 可能被拒绝访问） }
+  ok := CreateProcess(nil, PChar(Args), nil, nil, True, CREATE_NO_WINDOW, nil, nil, si, pi);
+  errmsg := '';
+  if ok then
+  begin
+    WaitForSingleObject(pi.hProcess, 180000);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    Result := True;
+  end
+  else
+    errmsg := 'CreateProcess failed: ' + IntToStr(GetLastError());
+  CloseHandle(hLog);
+  if hNul <> INVALID_HANDLE_VALUE then
+    CloseHandle(hNul);
   if FileExists(logFile) then
   begin
     sl := TStringList.Create;
@@ -108,8 +133,12 @@ begin
     finally
       sl.Free;
     end;
+    DeleteFile(logFile);
   end;
-  GLog := Log;
+  if Result then
+    GLog := Log
+  else
+    GLog := errmsg;
 end;
 
 function VideoExtract(const Src, OutDir: string; Fps, Quality, MaxSec: Integer;
