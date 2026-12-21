@@ -145,7 +145,7 @@ type
     procedure BtnWifiClick(Sender: TObject);
     procedure BtnWifiScanClick(Sender: TObject);
     function SendCfgAndRead(const Payload: RawByteString; WaitResponse: Boolean;
-      out Resp: RawByteString; FrameType: Byte = 3): Boolean;
+      out Resp: RawByteString; FrameType: Byte = 3; AckTimeout: Integer = 500): Boolean;
     procedure MenuShowClick(Sender: TObject);
     procedure MenuToggleClick(Sender: TObject);
     procedure MenuExitClick(Sender: TObject);
@@ -1664,7 +1664,9 @@ begin
       Move(off, payload[1], 4);
       Move(total, payload[5], 4);
       Move(data[off + 1], payload[9], len);
-      if not SendCfgAndRead(payload, False, r, 6) then
+      { 第一片设备要擦除整个范围（几 MB，可能好几秒）才回 ACK → ACK 等待放宽到 15 秒。
+        否则 ACK 还没到就发下一片，残留的 0xA5 会污染后面的 VIDQ 响应（"VID" 变 "ID"）。 }
+      if not SendCfgAndRead(payload, False, r, 6, 15000) then
       begin
         ShowMessage(T('视频传输失败', 'Video transfer failed'));
         Exit;
@@ -1678,7 +1680,7 @@ begin
   end;
   if SendCfgAndRead('VIDQ', True, r) then
   begin
-    if Pos('VID ' + IntToStr(frames) + ' ' + IntToStr(fpsOut) + ' ', string(r)) > 0 then
+    if Pos(RawByteString('VID ' + IntToStr(frames) + ' ' + IntToStr(fpsOut) + ' '), r) > 0 then
       ShowMessage(Format(T('视频已存入设备：%d 帧，%d fps，%d 字节', 'Saved: %d frames, %d fps, %d bytes'),
         [frames, fpsOut, total]))
     else
@@ -2479,7 +2481,7 @@ begin
 end;
 
 function TFormMain.SendCfgAndRead(const Payload: RawByteString; WaitResponse: Boolean;
-  out Resp: RawByteString; FrameType: Byte): Boolean;
+  out Resp: RawByteString; FrameType: Byte; AckTimeout: Integer): Boolean;
 var
   b: RawByteString;
   h: array[0..17] of Byte;
@@ -2563,7 +2565,7 @@ begin
             end;
           end
           else
-            usb.ReadAck(500);
+            usb.ReadAck(AckTimeout);
         end;
       finally
         usb.Free;
@@ -2611,7 +2613,7 @@ begin
             end;
           end
           else
-            sp.ReadAck(500);
+            sp.ReadAck(AckTimeout);
         end;
       finally
         sp.Free;
