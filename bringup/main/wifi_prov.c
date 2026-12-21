@@ -166,6 +166,15 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
             return;
         }
 
+        if (reason == 8) {
+            /* WIFI_REASON_ASSOC_LEAVE：我们自己调 esp_wifi_disconnect()（换 AP / PC 重新配置）
+             * 触发的断开，不是连接失败，不弹“失败”toast；仍通知重连任务保持一致 */
+            if (s_reconn_sem != NULL) {
+                xSemaphoreGive(s_reconn_sem);
+            }
+            return;
+        }
+
         if (!s_fail_shown) {
             s_fail_shown = true;
             snprintf(msg, sizeof(msg), "WiFi: connect failed\nreason=%d", reason);

@@ -417,9 +417,10 @@ static void close_menu(void)
 
 void menu_toast(const char *text, uint32_t ms)
 {
-    if (s_active) {
-        return;   /* 菜单已经打开，菜单自己会显示 WiFi 状态 */
-    }
+    /* 菜单或旧 toast 打开时也要能弹出：
+     * 连接中的 toast 会让人 s_active=true 4 秒，随后几秒内到的“连接成功/失败”
+     * toast 以前会被 if (s_active) return 吞掉 → 屏幕上永远看不到结果提示。
+     * 现在直接覆盖旧 toast（菜单打开也弹，几秒后自动关闭回主画面）。 */
     snprintf(s_toast_text, sizeof(s_toast_text), "%s", (text != NULL) ? text : "");
     s_toast_until = now_ms() + ms;
     s_toast_pending = true;
