@@ -13,3 +13,7 @@ delphi/FishPC.ini
 delphi/lastscan.bin
 bringup/build/
 bringup/managed_components/
+delphi/fishvid_frames/
+delphi/fishvid_save_frames/
+delphi/fishvid.fvid
+delphi/fishvideo_out_*.txt
