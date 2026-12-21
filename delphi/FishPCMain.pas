@@ -33,6 +33,7 @@ type
     FbtnVideoSave: TButton;
     FcbVideoFit: TComboBox;
     FVideoInfo: TLabel;
+    FLastVideoDir: string;
     FFrame: TCaptureFrame;
     { 上次截屏状态（"按上次保存截屏"用） }
     FHasLast: Boolean;
@@ -1412,6 +1413,7 @@ begin
       ini.WriteInteger('UI', 'Quality', StrToIntDef(Trim(FedQuality.Text), 70));
       ini.WriteInteger('UI', 'Stretch', Ord(FchkStretch.Checked));
       ini.WriteString('UI', 'Lan', GLang);
+      ini.WriteString('Video', 'LastDir', FLastVideoDir);
     finally
       ini.Free;
     end;
@@ -1447,6 +1449,8 @@ begin
         FchkStretch.Checked := v <> 0;
         GStretchImage := FchkStretch.Checked;
       end;
+
+      FLastVideoDir := ini.ReadString('Video', 'LastDir', '');
     finally
       ini.Free;
     end;
@@ -1558,9 +1562,13 @@ begin
   try
     dlg.Title := T('选择要推流播放的视频', 'Choose video');
     dlg.Filter := '视频 (*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.flv)|*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.flv|所有文件|*.*';
+    if FLastVideoDir <> '' then
+      dlg.InitialDir := FLastVideoDir;
     if not dlg.Execute then
       Exit;
     src := dlg.FileName;
+    FLastVideoDir := ExtractFilePath(src);
+    SaveSettings;
   finally
     dlg.Free;
   end;
@@ -1610,9 +1618,13 @@ begin
   try
     dlg.Title := T('选择要保存到设备的视频（≤30 秒）', 'Choose video (<=30s)');
     dlg.Filter := '视频 (*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.flv)|*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.flv|所有文件|*.*';
+    if FLastVideoDir <> '' then
+      dlg.InitialDir := FLastVideoDir;
     if not dlg.Execute then
       Exit;
     src := dlg.FileName;
+    FLastVideoDir := ExtractFilePath(src);
+    SaveSettings;
   finally
     dlg.Free;
   end;
