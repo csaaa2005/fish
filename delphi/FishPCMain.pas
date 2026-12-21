@@ -1552,7 +1552,7 @@ begin
   finally
     dlg.Free;
   end;
-  tmpDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'fishvid_frames';
+  tmpDir := ExtractFilePath(ParamStr(0)) + 'fishvid_frames';
   Screen.Cursor := crHourGlass;
   try
     if not VideoExtract(src, tmpDir, 12, 70, 0, frames, afps) then
@@ -1598,7 +1598,7 @@ begin
   finally
     dlg.Free;
   end;
-  tmpDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'fishvid_save_frames';
+  tmpDir := ExtractFilePath(ParamStr(0)) + 'fishvid_save_frames';
   Screen.Cursor := crHourGlass;
   try
     if not VideoExtract(src, tmpDir, 12, 70, 30, frames, afps) then
@@ -1609,7 +1609,7 @@ begin
     fpsOut := Round(afps);
     if fpsOut < 1 then
       fpsOut := 12;
-    fvid := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'fishvid.fvid';
+    fvid := ExtractFilePath(ParamStr(0)) + 'fishvid.fvid';
     if not VideoPack(tmpDir, fvid, fpsOut, frames, total) then
     begin
       ShowMessage(T('视频打包/大小校验失败', 'Video pack/size check failed') + #13#10 + FishVideoLog);

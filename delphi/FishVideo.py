@@ -36,8 +36,11 @@ def extract(src, outdir, fps, quality, maxsec):
     if actual_fps > out_fps * 1.5:
         actual_fps = out_fps
 
-    if not os.path.isdir(outdir):
-        os.makedirs(outdir)
+    try:
+        os.makedirs(outdir, exist_ok=True)
+    except Exception as e:
+        emit(ok=0, err='makedirs %s: %s' % (outdir, e))
+        return 1
     for f in glob.glob(os.path.join(outdir, 'f*.jpg')):
         os.remove(f)
 
@@ -64,8 +67,13 @@ def extract(src, outdir, fps, quality, maxsec):
         if not ok2:
             continue
         data = buf.tobytes()
-        with open(os.path.join(outdir, 'f%05d.jpg' % nout), 'wb') as o:
-            o.write(data)
+        try:
+            with open(os.path.join(outdir, 'f%05d.jpg' % nout), 'wb') as o:
+                o.write(data)
+        except Exception as e:
+            cap.release()
+            emit(ok=0, err='write %s: %s' % (outdir, e))
+            return 1
         total += len(data)
         nout += 1
         if maxframes and nout >= maxframes:
