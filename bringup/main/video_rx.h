@@ -21,6 +21,11 @@ typedef void (*video_rx_write_cb_t)(const void *data, size_t len);
 
 bool video_rx_init(void);
 void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb);
+/* 同 video_rx_feed，但临时改用指定的 writer 回文本（WiFi TCP 用） */
+void video_rx_feed_ex(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb,
+                      video_rx_write_cb_t writer);
+/* 新连接时重置解析状态机 */
+void video_rx_reset(void);
 void video_rx_set_writer(video_rx_write_cb_t cb);
 uint32_t video_rx_frames(void);
 uint32_t video_rx_errors(void);

@@ -17,3 +17,9 @@ delphi/fishvid_frames/
 delphi/fishvid_save_frames/
 delphi/fishvid.fvid
 delphi/fishvideo_out_*.txt
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml

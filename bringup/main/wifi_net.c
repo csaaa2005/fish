@@ -1,10 +1,12 @@
 /*
- * WiFi 网络传输：UDP 广播发现 + TCP 视频推流
+ * WiFi 网络传输：UDP 广播发现 + TCP 视频推流 / CFG 文本命令
  *
- *   UDP 7000：PC 发 "FISH_DISCOVER"，设备单播回复
- *             "FISHDEV <name> <ip> <port>\n"
- *   TCP 8888：PC 连进来，按 FISH 帧格式（18 字节头 + payload）发 JPEG；
- *             设备每帧回 1 字节 ACK (0xA5)
+ *   UDP 7000：PC / 手机发 "FISH_DISCOVER"，设备单播回复
+ *             "FISHDEV <name> <ip> <port> <ver>\n"
+ *   TCP 8888：连进来后按 FISH 帧格式（18 字节头 + payload），
+ *             和 USB 共用 video_rx 的解析：JPEG 显示、CFG 文本回复（\n#END\n）、
+ *             手绘鱼 type 5、视频上传 type 6、OTA type 4 都走同一套处理。
+ *             每帧处理完回 1 字节 ACK (0xA5)。
  */
 #include <string.h>
 #include <stdio.h>
@@ -21,48 +23,19 @@
 #include "esp_log.h"
 
 #include "video_proto.h"
-#include "video_stream.h"
+#include "video_rx.h"
 #include "wifi_prov.h"
 #include "fish_version.h"
-#include "fish_legacy.h"
 #include "wifi_net.h"
 
 #define NET_UDP_PORT      7000
 #define NET_TCP_PORT      8888
-#define NET_MAX_PAYLOAD   (128 * 1024)
 #define NET_RX_CHUNK      4096
 #define NET_DEV_NAME      "fish-screen"
 
 static const char *TAG = "wifi_net";
 
-/* ---------------- FISH 帧解析（TCP 专用） ---------------- */
-
-typedef enum {
-    NST_SYNC = 0,
-    NST_HEADER,
-    NST_PAYLOAD,
-} net_rx_state_t;
-
-static uint8_t *s_payload = NULL;
-static uint8_t  s_hdr[VPROTO_HEADER_LEN];
-static net_rx_state_t s_state = NST_SYNC;
-static int      s_sync_pos = 0;
-static int      s_hdr_pos = 0;
-static uint32_t s_need = 0;
-static uint32_t s_got = 0;
-static uint8_t  s_type = 0;
-static uint16_t s_w = 0;
-static uint16_t s_h = 0;
-static int      s_client = -1;
-
-static void tcp_reset_rx(void)
-{
-    s_state = NST_SYNC;
-    s_sync_pos = 0;
-    s_hdr_pos = 0;
-    s_need = 0;
-    s_got = 0;
-}
+static int s_client = -1;
 
 static void tcp_send_ack(void)
 {
@@ -72,94 +45,21 @@ static void tcp_send_ack(void)
     }
 }
 
-static void tcp_feed(const uint8_t *data, size_t len)
+/* CFG 文本回复（video_rx 里的 s_writer）→  TCP 客户端 */
+static void tcp_writer(const void *data, size_t len)
 {
-    static const uint8_t magic[4] = { 'F', 'I', 'S', 'H' };
-
-    for (size_t i = 0; i < len; i++) {
-        uint8_t b = data[i];
-
-        switch (s_state) {
-        case NST_SYNC:
-            if (b == magic[s_sync_pos]) {
-                s_hdr[s_sync_pos] = b;
-                s_sync_pos++;
-                if (s_sync_pos == 4) {
-                    s_sync_pos = 0;
-                    s_hdr_pos = 4;
-                    s_state = NST_HEADER;
-                }
-            } else {
-                s_sync_pos = (b == magic[0]) ? 1 : 0;
-                if (s_sync_pos == 1) {
-                    s_hdr[0] = b;
-                }
-            }
-            break;
-
-        case NST_HEADER:
-            s_hdr[s_hdr_pos++] = b;
-            if (s_hdr_pos >= VPROTO_HEADER_LEN) {
-                vproto_header_t h;
-                if (vproto_parse_header(s_hdr, &h) &&
-                    h.len > 0 && h.len <= NET_MAX_PAYLOAD) {
-                    s_type = h.type;
-                    s_w = h.width;
-                    s_h = h.height;
-                    s_need = h.len;
-                    s_got = 0;
-                    s_state = NST_PAYLOAD;
-                } else {
-                    tcp_reset_rx();
-                }
-            }
-            break;
-
-        case NST_PAYLOAD:
-            s_payload[s_got++] = b;
-            if (s_got >= s_need) {
-                if (s_type == VPROTO_TYPE_JPEG) {
-                    video_show_jpeg(s_payload, s_need, s_w, s_h);
-                } else if (s_type == VPROTO_TYPE_CFG && s_need > 8 &&
-                           memcmp(s_payload, "FISHDEL ", 8) == 0) {
-                    int slot = -1;
-                    char tbuf[16];
-                    size_t n2 = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
-                    memcpy(tbuf, s_payload, n2);
-                    tbuf[n2] = '\0';
-                    if (sscanf(tbuf, "FISHDEL %d", &slot) == 1) {
-                        fish_legacy_remove((uint8_t)slot);
-                    }
-                } else if (s_type == VPROTO_TYPE_CFG && s_need > 6 &&
-                           memcmp(s_payload, "SPEED ", 6) == 0) {
-                    int lv = -1;
-                    char tbuf[16];
-                    size_t n2 = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
-                    memcpy(tbuf, s_payload, n2);
-                    tbuf[n2] = '\0';
-                    if (sscanf(tbuf, "SPEED %d", &lv) == 1) {
-                        fish_legacy_set_speed((uint8_t)lv);
-                    }
-                } else if (s_type == VPROTO_TYPE_CFG && s_need > 5 &&
-                           memcmp(s_payload, "FISH ", 5) == 0) {
-                    /* WiFi TCP 加鱼：只回 ACK，不回文本（PC 的 TCP 只读 ACK） */
-                    char tbuf[48];
-                    int sp = -1, sz = 1, col = 0;
-                    size_t n = s_need < sizeof(tbuf) - 1 ? s_need : sizeof(tbuf) - 1;
-                    memcpy(tbuf, s_payload, n);
-                    tbuf[n] = '\0';
-                    if (sscanf(tbuf, "FISH %d %d %d", &sp, &sz, &col) == 3 &&
-                        sp >= 0 && sp < 28) {
-                        fish_legacy_add((uint8_t)sp, (uint8_t)sz, (uint8_t)col);
-                    }
-                }
-                tcp_send_ack();
-                s_state = NST_SYNC;
-                s_sync_pos = 0;
-                s_hdr_pos = 0;
-            }
+    if (s_client < 0 || data == NULL) {
+        return;
+    }
+    const uint8_t *p = (const uint8_t *)data;
+    size_t left = len;
+    while (left > 0) {
+        int n = send(s_client, p, left, 0);
+        if (n <= 0) {
             break;
         }
+        p += n;
+        left -= (size_t)n;
     }
 }
 
@@ -269,7 +169,7 @@ static void wifi_net_task(void *arg)
                     close(s_client);
                 }
                 s_client = c;
-                tcp_reset_rx();
+                video_rx_reset();
                 printf("wifi_net: tcp client connected\n");
             }
         }
@@ -277,12 +177,13 @@ static void wifi_net_task(void *arg)
         if (s_client >= 0 && FD_ISSET(s_client, &rfds)) {
             int n = recv(s_client, rxbuf, NET_RX_CHUNK, 0);
             if (n > 0) {
-                tcp_feed(rxbuf, (size_t)n);
+                /* 与 USB 同一套解析：JPEG / CFG / 手绘鱼 / 视频上传 / OTA */
+                video_rx_feed_ex(rxbuf, (size_t)n, tcp_send_ack, tcp_writer);
             } else {
                 printf("wifi_net: tcp client disconnected\n");
                 close(s_client);
                 s_client = -1;
-                tcp_reset_rx();
+                video_rx_reset();
             }
         }
     }
@@ -290,13 +191,13 @@ static void wifi_net_task(void *arg)
 
 bool wifi_net_start(void)
 {
-    if (s_payload == NULL) {
-        s_payload = heap_caps_malloc(NET_MAX_PAYLOAD, MALLOC_CAP_SPIRAM);
-    }
-    if (s_payload == NULL) {
-        ESP_LOGE(TAG, "payload alloc failed");
+    if (!video_rx_init()) {
+        ESP_LOGE(TAG, "video_rx_init failed");
         return false;
     }
-    xTaskCreate(wifi_net_task, "wifi_net", 6144, NULL, 4, NULL);
+    if (xTaskCreate(wifi_net_task, "wifi_net", 8192, NULL, 4, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "task create failed");
+        return false;
+    }
     return true;
 }

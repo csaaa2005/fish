@@ -11,6 +11,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
 
@@ -49,11 +50,15 @@ static uint16_t s_h = 0;
 static uint32_t s_frames = 0;
 static uint32_t s_errors = 0;
 static bool s_ota_reboot = false;
+static SemaphoreHandle_t s_mutex = NULL;
 
 static const uint8_t s_magic[4] = { 'F', 'I', 'S', 'H' };
 
 bool video_rx_init(void)
 {
+    if (s_mutex == NULL) {
+        s_mutex = xSemaphoreCreateMutex();
+    }
     if (s_payload == NULL) {
         s_payload = heap_caps_malloc(VIDEO_MAX_PAYLOAD, MALLOC_CAP_SPIRAM);
     }
@@ -73,7 +78,7 @@ void video_rx_set_writer(video_rx_write_cb_t cb)
     s_writer = cb;
 }
 
-void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
+static void video_rx_feed_inner(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
 {
     if (s_payload == NULL || data == NULL) {
         return;
@@ -407,4 +412,33 @@ void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
             break;
         }
     }
+}
+
+void video_rx_feed(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb)
+{
+    if (s_mutex != NULL) xSemaphoreTake(s_mutex, portMAX_DELAY);
+    video_rx_feed_inner(data, len, ack_cb);
+    if (s_mutex != NULL) xSemaphoreGive(s_mutex);
+}
+
+void video_rx_feed_ex(const uint8_t *data, size_t len, video_rx_ack_cb_t ack_cb,
+                      video_rx_write_cb_t writer)
+{
+    if (s_mutex != NULL) xSemaphoreTake(s_mutex, portMAX_DELAY);
+    video_rx_write_cb_t old = s_writer;
+    s_writer = writer;
+    video_rx_feed_inner(data, len, ack_cb);
+    s_writer = old;
+    if (s_mutex != NULL) xSemaphoreGive(s_mutex);
+}
+
+void video_rx_reset(void)
+{
+    if (s_mutex != NULL) xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_state = ST_SYNC;
+    s_sync_pos = 0;
+    s_hdr_pos = 0;
+    s_need = 0;
+    s_got = 0;
+    if (s_mutex != NULL) xSemaphoreGive(s_mutex);
 }
